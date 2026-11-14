@@ -25,30 +25,6 @@ using usize = std::size_t;
 using f32 = float;
 using f64 = double;
 
-template <typename T, u8 Count>
-struct IndexRange
-{
-    struct Iterator
-    {
-        using iterator_concept = std::forward_iterator_tag;
-        using difference_type = std::ptrdiff_t;
-        using value_type = T;
-
-        u8 val;
-
-        constexpr bool operator==(const Iterator&) const = default;
-        constexpr Iterator& operator++()
-        {
-            ++val;
-            return *this;
-        }
-        [[nodiscard]] constexpr T operator*() const { return T(val); }
-    };
-
-    [[nodiscard]] constexpr Iterator begin() const { return {0}; }
-    [[nodiscard]] constexpr Iterator end() const { return {Count}; }
-};
-
 struct Color
 {
     u8 raw;
@@ -61,7 +37,7 @@ struct Color
 
     [[nodiscard]] constexpr usize as_usize(this Color self) { return self.raw; }
 
-    [[nodiscard]] static constexpr std::array<Color, 2> all();
+    [[nodiscard]] static constexpr const std::array<Color, 2>& all();
 
     [[nodiscard]] constexpr Color operator!(this Color self) { return Color(static_cast<u8>(self.raw ^ 1)); }
 
@@ -71,9 +47,10 @@ struct Color
 inline constexpr Color Color::WHITE {0};
 inline constexpr Color Color::BLACK {1};
 
-inline constexpr std::array<Color, 2> Color::all()
+inline constexpr const std::array<Color, 2>& Color::all()
 {
-    return {Color::WHITE, Color::BLACK};
+    static constexpr std::array<Color, 2> ALL = {Color::WHITE, Color::BLACK};
+    return ALL;
 }
 
 struct Direction
@@ -93,7 +70,7 @@ struct Direction
     static const Direction SE;
     static const Direction SW;
 
-    [[nodiscard]] static constexpr std::array<Direction, 8> all();
+    [[nodiscard]] static constexpr const std::array<Direction, 8>& all();
 
     [[nodiscard]] constexpr Direction operator*(this Direction self, i8 scale)
     {
@@ -115,9 +92,11 @@ inline constexpr Direction Direction::NW {7};
 inline constexpr Direction Direction::SE {-7};
 inline constexpr Direction Direction::SW {-9};
 
-inline constexpr std::array<Direction, 8> Direction::all()
+inline constexpr const std::array<Direction, 8>& Direction::all()
 {
-    return {Direction::N, Direction::S, Direction::E, Direction::W, Direction::NE, Direction::NW, Direction::SE, Direction::SW};
+    static constexpr std::array<Direction, 8> ALL = {Direction::N,  Direction::S,  Direction::E,  Direction::W,
+                                                     Direction::NE, Direction::NW, Direction::SE, Direction::SW};
+    return ALL;
 }
 
 [[nodiscard]] constexpr Direction pawn_push(Color c)
@@ -143,7 +122,7 @@ struct PieceType
     [[nodiscard]] constexpr u8 as_u8(this PieceType self) { return self.raw; }
     [[nodiscard]] constexpr usize as_usize(this PieceType self) { return self.raw; }
 
-    [[nodiscard]] static constexpr std::array<PieceType, 6> all();
+    [[nodiscard]] static constexpr const std::array<PieceType, 6>& all();
 
     [[nodiscard]] constexpr u8 operator-(this PieceType self, PieceType rhs) { return static_cast<u8>(self.raw - rhs.raw); }
 
@@ -158,9 +137,11 @@ inline constexpr PieceType PieceType::QUEEN {4};
 inline constexpr PieceType PieceType::KING {5};
 inline constexpr PieceType PieceType::NONE {6};
 
-inline constexpr std::array<PieceType, 6> PieceType::all()
+inline constexpr const std::array<PieceType, 6>& PieceType::all()
 {
-    return {PieceType::PAWN, PieceType::KNIGHT, PieceType::BISHOP, PieceType::ROOK, PieceType::QUEEN, PieceType::KING};
+    static constexpr std::array<PieceType, 6> ALL = {PieceType::PAWN, PieceType::KNIGHT, PieceType::BISHOP,
+                                                     PieceType::ROOK, PieceType::QUEEN,  PieceType::KING};
+    return ALL;
 }
 
 struct Piece
@@ -209,6 +190,8 @@ struct Piece
 
     [[nodiscard]] constexpr usize as_usize(this Piece self) { return self.raw; }
 
+    [[nodiscard]] static constexpr const std::array<Piece, 12>& all();
+
     [[nodiscard]] constexpr bool operator==(const Piece&) const = default;
 };
 
@@ -227,6 +210,15 @@ inline constexpr Piece Piece::BLACK_QUEEN {10};
 inline constexpr Piece Piece::BLACK_KING {11};
 
 inline constexpr Piece Piece::NONE {12};
+
+inline constexpr const std::array<Piece, 12>& Piece::all()
+{
+    static constexpr std::array<Piece, 12> ALL = {Piece::WHITE_PAWN, Piece::WHITE_KNIGHT, Piece::WHITE_BISHOP,
+                                                  Piece::WHITE_ROOK, Piece::WHITE_QUEEN,  Piece::WHITE_KING,
+                                                  Piece::BLACK_PAWN, Piece::BLACK_KNIGHT, Piece::BLACK_BISHOP,
+                                                  Piece::BLACK_ROOK, Piece::BLACK_QUEEN,  Piece::BLACK_KING};
+    return ALL;
+}
 
 [[nodiscard]] constexpr char piece_to_char(Piece p)
 {
@@ -250,7 +242,7 @@ struct File
     static const File G;
     static const File H;
 
-    [[nodiscard]] static constexpr IndexRange<File, 8> all() { return {}; }
+    [[nodiscard]] static constexpr const std::array<File, 8>& all();
 
     [[nodiscard]] constexpr u8 as_u8(this File self) { return self.raw; }
     [[nodiscard]] constexpr usize as_usize(this File self) { return self.raw; }
@@ -266,6 +258,12 @@ inline constexpr File File::E {4};
 inline constexpr File File::F {5};
 inline constexpr File File::G {6};
 inline constexpr File File::H {7};
+
+inline constexpr const std::array<File, 8>& File::all()
+{
+    static constexpr std::array<File, 8> ALL = {File::A, File::B, File::C, File::D, File::E, File::F, File::G, File::H};
+    return ALL;
+}
 
 struct Rank
 {
@@ -283,7 +281,7 @@ struct Rank
     static const Rank R7;
     static const Rank R8;
 
-    [[nodiscard]] static constexpr IndexRange<Rank, 8> all() { return {}; }
+    [[nodiscard]] static constexpr const std::array<Rank, 8>& all();
 
     [[nodiscard]] constexpr u8 as_u8(this Rank self) { return self.raw; }
     [[nodiscard]] constexpr usize as_usize(this Rank self) { return self.raw; }
@@ -304,6 +302,12 @@ inline constexpr Rank Rank::R5 {4};
 inline constexpr Rank Rank::R6 {5};
 inline constexpr Rank Rank::R7 {6};
 inline constexpr Rank Rank::R8 {7};
+
+inline constexpr const std::array<Rank, 8>& Rank::all()
+{
+    static constexpr std::array<Rank, 8> ALL = {Rank::R1, Rank::R2, Rank::R3, Rank::R4, Rank::R5, Rank::R6, Rank::R7, Rank::R8};
+    return ALL;
+}
 
 struct Square
 {
@@ -338,7 +342,7 @@ struct Square
 
     [[nodiscard]] constexpr Square flip_horizontal(this Square self) { return Square(static_cast<u8>(self.raw ^ 7)); }
 
-    [[nodiscard]] static constexpr IndexRange<Square, 64> all() { return {}; }
+    [[nodiscard]] static constexpr const std::array<Square, 64>& all();
 
     [[nodiscard]] constexpr Square operator+(this Square self, Direction d)
     {
@@ -426,6 +430,128 @@ inline constexpr Square Square::G8 {62};
 inline constexpr Square Square::H8 {63};
 
 inline constexpr Square Square::NONE {64};
+
+inline constexpr const std::array<Square, 64>& Square::all()
+{
+    static constexpr std::array<Square, 64> ALL = [] {
+        std::array<Square, 64> res {};
+        for (u8 i = 0; i < 64; ++i) res[i] = Square(i);
+        return res;
+    }();
+    return ALL;
+}
+
+struct CastlingRights
+{
+    u8 raw;
+
+    static const CastlingRights NONE;
+    static const CastlingRights WHITE_OO;
+    static const CastlingRights WHITE_OOO;
+    static const CastlingRights BLACK_OO;
+    static const CastlingRights BLACK_OOO;
+    static const CastlingRights WHITE;
+    static const CastlingRights BLACK;
+    static const CastlingRights ALL;
+
+    constexpr CastlingRights() = default;
+    explicit constexpr CastlingRights(u8 r) : raw(r) {}
+
+    [[nodiscard]] constexpr usize as_usize(this CastlingRights self) { return self.raw; }
+
+    [[nodiscard]] constexpr bool is_empty(this CastlingRights self) { return self.raw == 0; }
+    [[nodiscard]] constexpr bool has(this CastlingRights self, CastlingRights right) { return (self.raw & right.raw) != 0; }
+
+    [[nodiscard]] static constexpr const std::array<CastlingRights, 16>& all();
+
+    [[nodiscard]] constexpr CastlingRights operator|(this CastlingRights a, CastlingRights b)
+    {
+        return CastlingRights(static_cast<u8>(a.raw | b.raw));
+    }
+
+    [[nodiscard]] constexpr CastlingRights operator&(this CastlingRights a, CastlingRights b)
+    {
+        return CastlingRights(static_cast<u8>(a.raw & b.raw));
+    }
+
+    [[nodiscard]] constexpr CastlingRights operator~(this CastlingRights a)
+    {
+        return CastlingRights(static_cast<u8>(~a.raw & ALL.raw));
+    }
+
+    constexpr CastlingRights& operator|=(CastlingRights b)
+    {
+        raw |= b.raw;
+        return *this;
+    }
+
+    constexpr CastlingRights& operator&=(CastlingRights b)
+    {
+        raw &= b.raw;
+        return *this;
+    }
+
+    [[nodiscard]] constexpr bool operator==(const CastlingRights&) const = default;
+};
+
+inline constexpr CastlingRights CastlingRights::NONE {0};
+inline constexpr CastlingRights CastlingRights::WHITE_OO {1 << 0};
+inline constexpr CastlingRights CastlingRights::WHITE_OOO {1 << 1};
+inline constexpr CastlingRights CastlingRights::BLACK_OO {1 << 2};
+inline constexpr CastlingRights CastlingRights::BLACK_OOO {1 << 3};
+inline constexpr CastlingRights CastlingRights::WHITE {static_cast<u8>(WHITE_OO.raw | WHITE_OOO.raw)};
+inline constexpr CastlingRights CastlingRights::BLACK {static_cast<u8>(BLACK_OO.raw | BLACK_OOO.raw)};
+inline constexpr CastlingRights CastlingRights::ALL {static_cast<u8>(WHITE.raw | BLACK.raw)};
+
+inline constexpr const std::array<CastlingRights, 16>& CastlingRights::all()
+{
+    static constexpr std::array<CastlingRights, 16> ALL_RIGHTS = [] {
+        std::array<CastlingRights, 16> res {};
+        for (u8 i = 0; i < 16; ++i) res[i] = CastlingRights(i);
+        return res;
+    }();
+    return ALL_RIGHTS;
+}
+
+template <typename T, typename IndexType, usize N>
+struct TypedArray
+{
+    std::array<T, N> data;
+
+    constexpr TypedArray() = default;
+    constexpr explicit TypedArray(std::array<T, N> init) : data(init) {}
+
+    constexpr void fill(T val) { data.fill(val); }
+
+    [[nodiscard]] constexpr T& operator[](IndexType idx)
+    {
+        assert(idx.as_usize() < N);
+        return data[idx.as_usize()];
+    }
+
+    [[nodiscard]] constexpr const T& operator[](IndexType idx) const
+    {
+        assert(idx.as_usize() < N);
+        return data[idx.as_usize()];
+    }
+
+    [[nodiscard]] constexpr auto begin() { return data.begin(); }
+    [[nodiscard]] constexpr auto end() { return data.end(); }
+    [[nodiscard]] constexpr auto begin() const { return data.begin(); }
+    [[nodiscard]] constexpr auto end() const { return data.end(); }
+    [[nodiscard]] constexpr bool operator==(const TypedArray&) const = default;
+};
+
+template <typename T>
+using SquareArray = TypedArray<T, Square, 64>;
+template <typename T>
+using PieceTypeArray = TypedArray<T, PieceType, 6>;
+template <typename T>
+using ColorArray = TypedArray<T, Color, 2>;
+template <typename T>
+using PieceArray = TypedArray<T, Piece, 12>;
+template <typename T>
+using CastlingArray = TypedArray<T, CastlingRights, 16>;
 
 struct Bitboard
 {
@@ -606,43 +732,39 @@ inline constexpr Bitboard Bitboard::BLACK_OOO_PATH {
     Bitboard::from_square(Square::B8).raw | Bitboard::from_square(Square::C8).raw | Bitboard::from_square(Square::D8).raw
 };
 
-template <typename T, typename IndexType, usize N>
-struct TypedArray
+struct Bitloop
 {
-    std::array<T, N> data;
+    Bitboard mask;
 
-    constexpr TypedArray() = default;
-    constexpr explicit TypedArray(std::array<T, N> init) : data(init) {}
+    constexpr Bitloop() = default;
+    constexpr explicit Bitloop(Bitboard b) : mask(b) {}
 
-    constexpr void fill(T val) { data.fill(val); }
-
-    [[nodiscard]] constexpr T& operator[](IndexType idx)
+    struct Iterator
     {
-        assert(idx.as_usize() < N);
-        return data[idx.as_usize()];
-    }
+        using iterator_concept = std::forward_iterator_tag;
+        using difference_type = std::ptrdiff_t;
+        using value_type = Square;
 
-    [[nodiscard]] constexpr const T& operator[](IndexType idx) const
-    {
-        assert(idx.as_usize() < N);
-        return data[idx.as_usize()];
-    }
+        Bitboard mask;
 
-    [[nodiscard]] constexpr auto begin() { return data.begin(); }
-    [[nodiscard]] constexpr auto end() { return data.end(); }
-    [[nodiscard]] constexpr auto begin() const { return data.begin(); }
-    [[nodiscard]] constexpr auto end() const { return data.end(); }
-    [[nodiscard]] constexpr bool operator==(const TypedArray&) const = default;
+        constexpr bool operator==(const Iterator& other) const = default;
+        constexpr Iterator& operator++()
+        {
+            mask.raw &= mask.raw - 1;
+            return *this;
+        }
+        constexpr Iterator operator++(int)
+        {
+            Iterator tmp = *this;
+            ++(*this);
+            return tmp;
+        }
+        [[nodiscard]] constexpr Square operator*() const { return mask.lsb(); }
+    };
+
+    [[nodiscard]] constexpr Iterator begin() const { return {mask}; }
+    [[nodiscard]] constexpr Iterator end() const { return {Bitboard::EMPTY}; }
 };
-
-template <typename T>
-using SquareArray = TypedArray<T, Square, 64>;
-template <typename T>
-using PieceTypeArray = TypedArray<T, PieceType, 6>;
-template <typename T>
-using ColorArray = TypedArray<T, Color, 2>;
-template <typename T>
-using PieceArray = TypedArray<T, Piece, 12>;
 
 struct Move
 {
@@ -733,64 +855,6 @@ inline std::string Move::to_uci(this Move self)
     return std::format("{}", self);
 }
 
-struct CastlingRights
-{
-    u8 raw;
-
-    static const CastlingRights NONE;
-    static const CastlingRights WHITE_OO;
-    static const CastlingRights WHITE_OOO;
-    static const CastlingRights BLACK_OO;
-    static const CastlingRights BLACK_OOO;
-    static const CastlingRights WHITE;
-    static const CastlingRights BLACK;
-    static const CastlingRights ALL;
-
-    constexpr CastlingRights() = default;
-    explicit constexpr CastlingRights(u8 r) : raw(r) {}
-
-    [[nodiscard]] constexpr bool is_empty(this CastlingRights self) { return self.raw == 0; }
-    [[nodiscard]] constexpr bool has(this CastlingRights self, CastlingRights right) { return (self.raw & right.raw) != 0; }
-
-    [[nodiscard]] constexpr CastlingRights operator|(this CastlingRights a, CastlingRights b)
-    {
-        return CastlingRights(static_cast<u8>(a.raw | b.raw));
-    }
-
-    [[nodiscard]] constexpr CastlingRights operator&(this CastlingRights a, CastlingRights b)
-    {
-        return CastlingRights(static_cast<u8>(a.raw & b.raw));
-    }
-
-    [[nodiscard]] constexpr CastlingRights operator~(this CastlingRights a)
-    {
-        return CastlingRights(static_cast<u8>(~a.raw & ALL.raw));
-    }
-
-    constexpr CastlingRights& operator|=(CastlingRights b)
-    {
-        raw |= b.raw;
-        return *this;
-    }
-
-    constexpr CastlingRights& operator&=(CastlingRights b)
-    {
-        raw &= b.raw;
-        return *this;
-    }
-
-    [[nodiscard]] constexpr bool operator==(const CastlingRights&) const = default;
-};
-
-inline constexpr CastlingRights CastlingRights::NONE {0};
-inline constexpr CastlingRights CastlingRights::WHITE_OO {1 << 0};
-inline constexpr CastlingRights CastlingRights::WHITE_OOO {1 << 1};
-inline constexpr CastlingRights CastlingRights::BLACK_OO {1 << 2};
-inline constexpr CastlingRights CastlingRights::BLACK_OOO {1 << 3};
-inline constexpr CastlingRights CastlingRights::WHITE {static_cast<u8>(WHITE_OO.raw | WHITE_OOO.raw)};
-inline constexpr CastlingRights CastlingRights::BLACK {static_cast<u8>(BLACK_OO.raw | BLACK_OOO.raw)};
-inline constexpr CastlingRights CastlingRights::ALL {static_cast<u8>(WHITE.raw | BLACK.raw)};
-
 static_assert(std::is_trivial_v<Color>);
 static_assert(std::is_trivial_v<Direction>);
 static_assert(std::is_trivial_v<PieceType>);
@@ -801,7 +865,12 @@ static_assert(std::is_trivial_v<Square>);
 static_assert(std::is_trivial_v<Bitboard>);
 static_assert(std::is_trivial_v<Move>);
 static_assert(std::is_trivial_v<CastlingRights>);
-static_assert(std::is_trivial_v<SquareArray<int>>);
+static_assert(std::is_trivial_v<SquareArray<i32>>);
+static_assert(std::is_trivial_v<PieceTypeArray<i32>>);
+static_assert(std::is_trivial_v<ColorArray<i32>>);
+static_assert(std::is_trivial_v<PieceArray<i32>>);
+static_assert(std::is_trivial_v<CastlingArray<i32>>);
+static_assert(std::is_trivial_v<Bitloop>);
 
 static_assert(sizeof(Color) == 1 && std::is_trivially_copyable_v<Color>);
 static_assert(sizeof(Direction) == 1 && std::is_trivially_copyable_v<Direction>);
@@ -811,6 +880,7 @@ static_assert(sizeof(File) == 1 && std::is_trivially_copyable_v<File>);
 static_assert(sizeof(Rank) == 1 && std::is_trivially_copyable_v<Rank>);
 static_assert(sizeof(Square) == 1 && std::is_trivially_copyable_v<Square>);
 static_assert(sizeof(Bitboard) == 8 && std::is_trivially_copyable_v<Bitboard>);
+static_assert(sizeof(Bitloop) == 8 && std::is_trivially_copyable_v<Bitloop>);
 static_assert(sizeof(Move) == 2 && std::is_trivially_copyable_v<Move>);
 static_assert(sizeof(CastlingRights) == 1 && std::is_trivially_copyable_v<CastlingRights>);
 
@@ -822,6 +892,15 @@ static_assert(std::is_nothrow_copy_constructible_v<File> && std::is_nothrow_move
 static_assert(std::is_nothrow_copy_constructible_v<Rank> && std::is_nothrow_move_constructible_v<Rank>);
 static_assert(std::is_nothrow_copy_constructible_v<Square> && std::is_nothrow_move_constructible_v<Square>);
 static_assert(std::is_nothrow_copy_constructible_v<Bitboard> && std::is_nothrow_move_constructible_v<Bitboard>);
+static_assert(std::is_nothrow_copy_constructible_v<Bitloop> && std::is_nothrow_move_constructible_v<Bitloop>);
 static_assert(std::is_nothrow_copy_constructible_v<Move> && std::is_nothrow_move_constructible_v<Move>);
 static_assert(std::is_nothrow_copy_constructible_v<CastlingRights> && std::is_nothrow_move_constructible_v<CastlingRights>);
 static_assert(std::is_nothrow_copy_constructible_v<SquareArray<i32>> && std::is_nothrow_move_constructible_v<SquareArray<i32>>);
+static_assert(
+    std::is_nothrow_copy_constructible_v<PieceTypeArray<i32>> && std::is_nothrow_move_constructible_v<PieceTypeArray<i32>>
+);
+static_assert(std::is_nothrow_copy_constructible_v<ColorArray<i32>> && std::is_nothrow_move_constructible_v<ColorArray<i32>>);
+static_assert(std::is_nothrow_copy_constructible_v<PieceArray<i32>> && std::is_nothrow_move_constructible_v<PieceArray<i32>>);
+static_assert(
+    std::is_nothrow_copy_constructible_v<CastlingArray<i32>> && std::is_nothrow_move_constructible_v<CastlingArray<i32>>
+);
