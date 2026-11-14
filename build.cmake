@@ -46,14 +46,25 @@ endif()
 # Build logic
 # ---------------------------------------------------------
 if(NOT PGO)
-    # Standard single-pass configure & build
-    message(STATUS "==> Configuring [${COMP} | ${ARCH}]...")
+    # Only configure if CMakeCache.txt doesn't exist or CMakeLists.txt changed
+    if(NOT EXISTS "${BUILD_DIR}/CMakeCache.txt" OR
+       "${CMAKE_CURRENT_LIST_DIR}/CMakeLists.txt" IS_NEWER_THAN "${BUILD_DIR}/CMakeCache.txt")
+        message(STATUS "==> Configuring [${COMP} | ${ARCH}]...")
+        execute_process(
+            COMMAND ${CMAKE_COMMAND} -B ${BUILD_DIR} ${GEN_ARGS}
+                -DCMAKE_BUILD_TYPE=Release
+                -DCMAKE_CXX_COMPILER=${CXX_BIN}
+                -DARCH=${ARCH}
+                -DPGO=OFF
+            COMMAND_ERROR_IS_FATAL ANY
+        )
+    else()
+        message(STATUS "==> Skipping CMake configuration (up to date)...")
+    endif()
+
+    message(STATUS "==> Compiling binary...")
     execute_process(
-        COMMAND ${CMAKE_COMMAND} -B ${BUILD_DIR} ${GEN_ARGS}
-            -DCMAKE_BUILD_TYPE=Release
-            -DCMAKE_CXX_COMPILER=${CXX_BIN}
-            -DARCH=${ARCH}
-            -DPGO=OFF
+        COMMAND ${CMAKE_COMMAND} --build ${BUILD_DIR} -j
         COMMAND_ERROR_IS_FATAL ANY
     )
 
@@ -62,14 +73,7 @@ if(NOT PGO)
             "${BUILD_DIR}/compile_commands.json"
             "${CMAKE_CURRENT_LIST_DIR}/compile_commands.json"
     )
-
-    message(STATUS "==> Compiling binary...")
-    execute_process(
-        COMMAND ${CMAKE_COMMAND} --build ${BUILD_DIR} -j
-        COMMAND_ERROR_IS_FATAL ANY
-    )
     message(STATUS "==> Built: ${EXE}")
-
 else()
     # PGO build pipeline
     message(STATUS "\n==> [1/3] Compiling instrumented build...")
@@ -95,6 +99,11 @@ else()
 
     message(STATUS "\n==> [2/3] Profiling via internal engine benchmark...")
     if(COMP STREQUAL "clang")
+        file(GLOB OLD_PROFILES "${BUILD_DIR}/*.profraw" "${BUILD_DIR}/${TARGET_NAME}.profdata")
+        if(OLD_PROFILES)
+            file(REMOVE ${OLD_PROFILES})
+        endif()
+
         set(ENV{LLVM_PROFILE_FILE} "profile-%m.profraw")
 
         execute_process(

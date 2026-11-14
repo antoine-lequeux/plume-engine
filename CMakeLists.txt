@@ -37,6 +37,9 @@ else()
         "Only GCC 15.0+ and Clang 19.0+ are supported.")
 endif()
 
+# ---------------------------------------------------------
+# Global C++23 & build setup
+# ---------------------------------------------------------
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -47,10 +50,13 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE "Release" CACHE STRING "Default build type" FORCE)
 endif()
 
-# Use ccache if available (automatically bypassed during PGO profiling)
-find_program(CCACHE_PROGRAM ccache)
+option(ENABLE_SANITIZERS "Enable Address/UB Sanitizers in Debug builds" OFF)
+set(PGO "OFF" CACHE STRING "PGO state: OFF, GEN, USE")
+
+# Use sccache or ccache if available (automatically bypassed during PGO profiling)
+find_program(CCACHE_PROGRAM NAMES sccache ccache)
 if(CCACHE_PROGRAM AND (NOT DEFINED PGO OR PGO STREQUAL "OFF"))
-    set(CMAKE_CXX_COMPILER_LAUNCHER ${CCACHE_PROGRAM})
+    set(CMAKE_CXX_COMPILER_LAUNCHER "${CCACHE_PROGRAM}")
 endif()
 
 # ---------------------------------------------------------
@@ -81,7 +87,7 @@ if(ARCH STREQUAL "native")
     if(CMAKE_SYSTEM_PROCESSOR MATCHES "arm64|aarch64|ARM64")
         set(ARCH_FLAGS -mcpu=native)
     else()
-        set(ARCH_FLAGS -march=native)
+        set(ARCH_FLAGS -march=native -mtune=native)
     endif()
 elseif(ARCH STREQUAL "avx2")
     set(ARCH_FLAGS -march=x86-64-v3)
@@ -101,21 +107,25 @@ target_link_options(plume PRIVATE ${ARCH_FLAGS})
 # ---------------------------------------------------------
 # Compiler flags & options
 # ---------------------------------------------------------
-if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
-    # Silence C23 #embed extension warning in C++23 mode
-    target_compile_options(plume PRIVATE -Wno-c23-extensions)
-    if(NOT APPLE AND NOT WIN32)
-        target_link_options(plume PRIVATE "-fuse-ld=lld")
-    endif()
-elseif(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
-    # Silence C++26 #embed extension warning in C++23 mode and class-memaccess warning
-    target_compile_options(plume PRIVATE -Wno-c++26-extensions -Wno-class-memaccess)
-    target_compile_options(plume PRIVATE
-        $<$<CONFIG:Release>:--param=inline-unit-growth=100>
-        $<$<CONFIG:Release>:--param=max-inline-insns-auto=100>
-        $<$<CONFIG:Release>:--param=early-inlining-insns=100>
-    )
+set(PLUME_RELEASE_FLAGS
+    -O3
+    -fomit-frame-pointer
+    -fno-math-errno
+    -fno-trapping-math
+    -ffp-contract=fast
+    -fno-unwind-tables
+    -fno-asynchronous-unwind-tables
+    -ffunction-sections
+    -fdata-sections
+)
+if(UNIX)
+    list(APPEND PLUME_RELEASE_FLAGS -fno-semantic-interposition)
 endif()
+
+target_compile_definitions(plume PRIVATE
+    $<$<CONFIG:Release>:NDEBUG>
+    $<$<PLATFORM_ID:Windows>:_HAS_EXCEPTIONS=0>
+)
 
 # Strip RTTI and exceptions
 target_compile_options(plume PRIVATE -fno-exceptions -fno-rtti)
@@ -127,34 +137,59 @@ target_compile_options(plume PRIVATE
     -Wold-style-cast -Wdouble-promotion -Wcast-align -Wimplicit-fallthrough
     -Wunreachable-code -Wnull-dereference -Wundef -Wunused-macros
     -Wextra-semi -Wzero-as-null-pointer-constant -Wsuggest-override
+    $<$<CONFIG:Release>:${PLUME_RELEASE_FLAGS}>
+    $<$<CONFIG:Debug>:-O0 -g3 -fno-omit-frame-pointer>
 )
 
-# Optimization levels
-target_compile_options(plume PRIVATE
-    $<$<CONFIG:Release>:-O3>
-    $<$<CONFIG:Release>:-DNDEBUG>
-    $<$<CONFIG:Release>:-fomit-frame-pointer>
-    $<$<CONFIG:Debug>:-O0>
-    $<$<CONFIG:Debug>:-g3>
-)
+if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    # Silence C23 #embed extension warning in C++23 mode
+    target_compile_options(plume PRIVATE -Wno-c23-extensions)
+    if(NOT APPLE AND NOT WIN32)
+        find_program(LLD_PROGRAM NAMES ld.lld lld-link lld)
+        if(LLD_PROGRAM)
+            target_link_options(plume PRIVATE "-fuse-ld=lld")
+        endif()
+    endif()
+elseif(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+    # Silence C++26 #embed extension warning in C++23 mode and class-memaccess warning
+    target_compile_options(plume PRIVATE
+        -Wno-c++26-extensions
+        -Wno-class-memaccess
+        -Wduplicated-cond
+        -Wduplicated-branches
+        -Wlogical-op
+        $<$<CONFIG:Release>:--param=inline-unit-growth=100>
+        $<$<CONFIG:Release>:--param=max-inline-insns-auto=100>
+        $<$<CONFIG:Release>:--param=early-inlining-insns=100>
+    )
+endif()
 
-# Link-time optimization (LTO)
+# Strip unused functions and data in Release builds on UNIX
+if(UNIX AND NOT APPLE)
+    target_link_options(plume PRIVATE $<$<CONFIG:Release>:-Wl,--gc-sections>)
+endif()
+
+# Sanitizers in Debug builds
+if(ENABLE_SANITIZERS)
+    target_compile_options(plume PRIVATE $<$<CONFIG:Debug>:-fsanitize=address,undefined>)
+    target_link_options(plume PRIVATE $<$<CONFIG:Debug>:-fsanitize=address,undefined>)
+endif()
+
+# Link-time optimization (LTO) in Release builds only
 include(CheckIPOSupported)
 check_ipo_supported(RESULT ipo_ok)
 if(ipo_ok)
-    set_target_properties(plume PROPERTIES INTERPROCEDURAL_OPTIMIZATION TRUE)
+    set_target_properties(plume PROPERTIES INTERPROCEDURAL_OPTIMIZATION_RELEASE TRUE)
 endif()
 
 # ---------------------------------------------------------
 # Profile-guided optimization (PGO)
 # ---------------------------------------------------------
-set(PGO "OFF" CACHE STRING "PGO state: OFF, GEN, USE")
-
 if(PGO STREQUAL "GEN")
     if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
         target_compile_options(plume PRIVATE -fprofile-instr-generate)
         target_link_options(plume PRIVATE -fprofile-instr-generate)
-    elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU")
+    elseif(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
         target_compile_options(plume PRIVATE -fprofile-generate)
         target_link_options(plume PRIVATE -fprofile-generate)
     endif()
@@ -162,7 +197,7 @@ elseif(PGO STREQUAL "USE")
     if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
         target_compile_options(plume PRIVATE -fprofile-instr-use=${CMAKE_BINARY_DIR}/plume.profdata)
         target_link_options(plume PRIVATE -fprofile-instr-use=${CMAKE_BINARY_DIR}/plume.profdata)
-    elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU")
+    elseif(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
         target_compile_options(plume PRIVATE -fprofile-use -fprofile-correction)
         target_link_options(plume PRIVATE -fprofile-use -fprofile-correction)
     endif()
