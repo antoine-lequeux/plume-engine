@@ -1,0 +1,5 @@
+.vscode/
+build/
+format-all.ps1
+compile_commands.json
+.clangd
