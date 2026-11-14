@@ -1,0 +1,101 @@
+#pragma once
+
+#include "defines.hpp"
+
+#include <expected>
+
+struct StateInfo
+{
+    CastlingRights castling_rights = CastlingRights::NONE;
+    Square ep_square = Square::NONE;
+    Piece captured_piece = Piece::NONE;
+    u8 halfmove_clock = 0;
+};
+
+class Position
+{
+public:
+
+    [[nodiscard]] static std::expected<Position, std::string> from_fen(std::string_view fen);
+    [[nodiscard]] static Position startpos();
+
+    [[nodiscard]] Bitboard pieces(PieceType pt) const { return m_type_bb[pt]; }
+    [[nodiscard]] Bitboard pieces(Color c) const { return m_color_bb[c]; }
+    [[nodiscard]] Bitboard pieces(Color c, PieceType pt) const { return m_type_bb[pt] & m_color_bb[c]; }
+    [[nodiscard]] Bitboard occupancy() const { return m_color_bb[Color::WHITE] | m_color_bb[Color::BLACK]; }
+
+    [[nodiscard]] Piece piece_at(Square sq) const { return m_board[sq]; }
+    [[nodiscard]] PieceType piece_type_at(Square sq) const { return m_board[sq].piece_type(); }
+    [[nodiscard]] Color color_at(Square sq) const { return m_board[sq].color(); }
+
+    [[nodiscard]] bool is_empty_at(Square sq) const { return m_board[sq] == Piece::NONE; }
+    [[nodiscard]] bool is_occupied_at(Square sq) const { return m_board[sq] != Piece::NONE; }
+
+    [[nodiscard]] Color side_to_move() const { return m_side_to_move; }
+    [[nodiscard]] Square king_square(Color c) const { return pieces(c, PieceType::KING).lsb(); }
+
+    [[nodiscard]] u16 game_ply() const { return m_game_ply; }
+    [[nodiscard]] u32 fullmove_number() const
+    {
+        const u32 offset = m_root_side == Color::BLACK ? 1 : 0;
+        return m_root_fullmove + (m_game_ply + offset) / 2;
+    }
+
+    [[nodiscard]] StateInfo state() const { return m_state_history[m_game_ply]; }
+    [[nodiscard]] u64 hash() const { return m_hash_history[m_game_ply]; }
+    [[nodiscard]] u64 hash_at(usize ply) const { return m_hash_history[ply]; }
+
+    [[nodiscard]] bool is_draw() const
+    {
+        const u16 hmc = state().halfmove_clock;
+        if (hmc >= 100) return true;
+        if (hmc < 4) return false;
+
+        const u64 curr_hash = hash();
+        const u16 limit = std::min(hmc, m_game_ply);
+
+        u16 step = 4;
+        while (step <= limit)
+        {
+            const u16 idx = m_game_ply - step;
+            if (hash_at(idx) == curr_hash) return true;
+            step += 2;
+        }
+        return false;
+    }
+
+    void make_move(Move m);
+    void unmake_move(Move m);
+
+    void display(bool white_perspective = true) const;
+
+    Position(const Position& other) noexcept;
+    Position& operator=(const Position& other) noexcept;
+    Position(Position&&) noexcept = default;
+    Position& operator=(Position&&) noexcept = default;
+
+private:
+
+    Position();
+
+    void put_piece(Piece p, Square sq);
+
+    // Exact piece on every square
+    alignas(64) SquareArray<Piece> m_board {};
+
+    // Bitboards
+    alignas(64) PieceTypeArray<Bitboard> m_type_bb {};
+    ColorArray<Bitboard> m_color_bb {};
+
+    // Context
+    Color m_side_to_move = Color::WHITE;
+    u16 m_game_ply = 0;
+
+    // Root context
+    u32 m_root_fullmove = 1;
+    Color m_root_side = Color::WHITE;
+
+    // History
+    std::array<StateInfo, 512> m_state_history {};
+    std::array<u64, 512> m_hash_history {};
+};

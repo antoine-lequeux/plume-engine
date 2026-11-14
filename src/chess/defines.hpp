@@ -221,6 +221,12 @@ inline constexpr Piece Piece::BLACK_KING {11};
 
 inline constexpr Piece Piece::NONE {12};
 
+[[nodiscard]] constexpr char piece_to_char(Piece p)
+{
+    constexpr char CHARS[] = "PNBRQKpnbrqk.";
+    return CHARS[p.as_usize()];
+}
+
 struct File
 {
     u8 raw;
@@ -600,6 +606,8 @@ struct TypedArray
 
     constexpr TypedArray() = default;
     constexpr explicit TypedArray(std::array<T, N> init) : data(init) {}
+
+    constexpr void fill(T val) { data.fill(val); }
 
     [[nodiscard]] constexpr T& operator[](IndexType idx)
     {

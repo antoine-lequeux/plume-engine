@@ -66,6 +66,7 @@ add_executable(plume)
 
 target_sources(plume PRIVATE
     src/main.cpp
+    src/chess/position.cpp
 )
 
 # Allow #embed and #include to resolve relative to project root and src/
