@@ -93,6 +93,8 @@ struct Direction
     static const Direction SE;
     static const Direction SW;
 
+    [[nodiscard]] static constexpr std::array<Direction, 8> all();
+
     [[nodiscard]] constexpr Direction operator*(this Direction self, i8 scale)
     {
         return Direction(static_cast<i8>(self.value * scale));
@@ -112,6 +114,11 @@ inline constexpr Direction Direction::NE {9};
 inline constexpr Direction Direction::NW {7};
 inline constexpr Direction Direction::SE {-7};
 inline constexpr Direction Direction::SW {-9};
+
+inline constexpr std::array<Direction, 8> Direction::all()
+{
+    return {Direction::N, Direction::S, Direction::E, Direction::W, Direction::NE, Direction::NW, Direction::SE, Direction::SW};
+}
 
 [[nodiscard]] constexpr Direction pawn_push(Color c)
 {
