@@ -46,22 +46,15 @@ endif()
 # Build logic
 # ---------------------------------------------------------
 if(NOT PGO)
-    # Only configure if CMakeCache.txt doesn't exist or CMakeLists.txt changed
-    if(NOT EXISTS "${BUILD_DIR}/CMakeCache.txt" OR
-       "${CMAKE_CURRENT_LIST_DIR}/CMakeLists.txt" IS_NEWER_THAN "${BUILD_DIR}/CMakeCache.txt")
-        message(STATUS "==> Configuring [${COMP} | ${ARCH}]...")
-        execute_process(
-            COMMAND ${CMAKE_COMMAND} -B ${BUILD_DIR} ${GEN_ARGS}
-                -DCMAKE_BUILD_TYPE=Release
-                -DCMAKE_CXX_COMPILER=${CXX_BIN}
-                -DARCH=${ARCH}
-                -DPGO=OFF
-            COMMAND_ERROR_IS_FATAL ANY
-        )
-    else()
-        message(STATUS "==> Skipping CMake configuration (up to date)...")
-    endif()
-
+    message(STATUS "==> Configuring [${COMP} | ${ARCH}]...")
+    execute_process(
+        COMMAND ${CMAKE_COMMAND} -B ${BUILD_DIR} ${GEN_ARGS}
+            -DCMAKE_BUILD_TYPE=Release
+            -DCMAKE_CXX_COMPILER=${CXX_BIN}
+            -DARCH=${ARCH}
+            -DPGO=OFF
+        COMMAND_ERROR_IS_FATAL ANY
+    )
     message(STATUS "==> Compiling binary...")
     execute_process(
         COMMAND ${CMAKE_COMMAND} --build ${BUILD_DIR} -j
