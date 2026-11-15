@@ -1,12 +1,15 @@
 #include "position.hpp"
 #include "defines.hpp"
+#include "masks.hpp"
+#include "zobrist.hpp"
 
 #include <print>
+#include <utility>
 
 namespace
 {
 
-[[nodiscard]] constexpr std::string_view next_token(std::string_view& sv) noexcept
+[[nodiscard]] constexpr std::string_view next_token(std::string_view& sv)
 {
     const auto start = sv.find_first_not_of(" \t\r\n");
     if (start == std::string_view::npos)
@@ -21,7 +24,7 @@ namespace
     return token;
 }
 
-[[nodiscard]] constexpr std::optional<Piece> piece_from_char(char ch) noexcept
+[[nodiscard]] constexpr std::optional<Piece> piece_from_char(char ch)
 {
     switch (ch)
     {
@@ -81,6 +84,191 @@ void Position::put_piece(Piece p, Square sq)
     m_board[sq] = p;
     m_type_bb[p.piece_type()] |= sq;
     m_color_bb[p.color()] |= sq;
+}
+
+void Position::remove_piece(Piece p, Square sq)
+{
+    m_board[sq] = Piece::NONE;
+    m_type_bb[p.piece_type()] ^= sq;
+    m_color_bb[p.color()] ^= sq;
+}
+
+void Position::move_piece(Piece p, Square from, Square to)
+{
+    m_board[from] = Piece::NONE;
+    m_board[to] = p;
+    const Bitboard bb = from ^ to;
+    m_type_bb[p.piece_type()] ^= bb;
+    m_color_bb[p.color()] ^= bb;
+}
+
+void Position::make_move(Move m)
+{
+    const StateInfo& prev = m_state_history[m_game_ply];
+    m_game_ply += 1;
+    StateInfo& next = m_state_history[m_game_ply];
+
+    const Square from = m.from();
+    const Square to = m.to();
+    const Piece moved = m_board[from];
+    const PieceType pt = moved.piece_type();
+    const Color us = m_side_to_move;
+    const Color them = !us;
+
+    next.ep_square = Square::NONE;
+    next.captured_piece = Piece::NONE;
+    const CastlingRights new_cr = prev.castling_rights & castling_mask(from) & castling_mask(to);
+    next.castling_rights = new_cr;
+    next.halfmove_clock = (pt == PieceType::PAWN || m.is_capture()) ? 0 : static_cast<u8>(prev.halfmove_clock + 1);
+
+    u64 k = m_hash_history[m_game_ply - 1] ^ zobrist::side_key();
+    k ^= zobrist::piece_key(moved, from);
+
+    if (prev.ep_square != Square::NONE) k ^= zobrist::ep_key(prev.ep_square);
+
+    if (prev.castling_rights != new_cr) k ^= zobrist::castling_key(prev.castling_rights) ^ zobrist::castling_key(new_cr);
+
+    const u16 flag = m.flag();
+
+    if (flag == Move::QUIET)
+    {
+        move_piece(moved, from, to);
+        k ^= zobrist::piece_key(moved, to);
+    }
+    else if (flag == Move::CAPTURE)
+    {
+        const Piece captured = m_board[to];
+        next.captured_piece = captured;
+
+        m_board[from] = Piece::NONE;
+        m_board[to] = moved;
+
+        const Bitboard from_to = from ^ to;
+        m_type_bb[pt] ^= from_to;
+        m_color_bb[us] ^= from_to;
+
+        m_type_bb[captured.piece_type()] ^= to;
+        m_color_bb[them] ^= to;
+
+        k ^= zobrist::piece_key(captured, to) ^ zobrist::piece_key(moved, to);
+    }
+    else if (m.is_promotion())
+    {
+        if (m.is_capture())
+        {
+            const Piece captured = m_board[to];
+            next.captured_piece = captured;
+            remove_piece(captured, to);
+            k ^= zobrist::piece_key(captured, to);
+        }
+        remove_piece(moved, from);
+        const Piece promo = Piece::make(us, m.promotion_type());
+        put_piece(promo, to);
+        k ^= zobrist::piece_key(promo, to);
+    }
+    else if (flag == Move::DOUBLE_PUSH)
+    {
+        move_piece(moved, from, to);
+        const Square ep_sq = Square::midpoint(from, to);
+        next.ep_square = ep_sq;
+        k ^= zobrist::piece_key(moved, to) ^ zobrist::ep_key(ep_sq);
+    }
+    else if (flag == Move::EN_PASSANT)
+    {
+        const Square cap_sq = to - pawn_push(us);
+        const Piece captured = m_board[cap_sq];
+        next.captured_piece = captured;
+        remove_piece(captured, cap_sq);
+        move_piece(moved, from, to);
+        k ^= zobrist::piece_key(captured, cap_sq) ^ zobrist::piece_key(moved, to);
+    }
+    else if (flag == Move::KING_CASTLE)
+    {
+        move_piece(moved, from, to);
+        k ^= zobrist::piece_key(moved, to);
+        const Piece rook = Piece::make(us, PieceType::ROOK);
+        const Square r_from = Square::H1.relative_to(us);
+        const Square r_to = Square::F1.relative_to(us);
+        move_piece(rook, r_from, r_to);
+        k ^= zobrist::piece_key(rook, r_from) ^ zobrist::piece_key(rook, r_to);
+    }
+    else if (flag == Move::QUEEN_CASTLE)
+    {
+        move_piece(moved, from, to);
+        k ^= zobrist::piece_key(moved, to);
+        const Piece rook = Piece::make(us, PieceType::ROOK);
+        const Square r_from = Square::A1.relative_to(us);
+        const Square r_to = Square::D1.relative_to(us);
+        move_piece(rook, r_from, r_to);
+        k ^= zobrist::piece_key(rook, r_from) ^ zobrist::piece_key(rook, r_to);
+    }
+    else
+    {
+        std::unreachable();
+    }
+
+    m_side_to_move = them;
+    m_hash_history[m_game_ply] = k;
+}
+
+void Position::unmake_move(Move m)
+{
+    const Square from = m.from();
+    const Square to = m.to();
+    const Piece moved = m_board[to];
+    const Piece captured = m_state_history[m_game_ply].captured_piece;
+
+    m_side_to_move = !m_side_to_move;
+    m_game_ply -= 1;
+    const Color us = m_side_to_move;
+    const Color them = !us;
+
+    const u16 flag = m.flag();
+
+    if (flag == Move::QUIET || flag == Move::DOUBLE_PUSH)
+    {
+        move_piece(moved, to, from);
+    }
+    else if (flag == Move::CAPTURE)
+    {
+        m_board[to] = captured;
+        m_board[from] = moved;
+
+        const Bitboard from_to = from ^ to;
+        m_type_bb[moved.piece_type()] ^= from_to;
+        m_color_bb[us] ^= from_to;
+
+        m_type_bb[captured.piece_type()] ^= to;
+        m_color_bb[them] ^= to;
+    }
+    else if (m.is_promotion())
+    {
+        remove_piece(moved, to);
+        put_piece(Piece::make(us, PieceType::PAWN), from);
+        if (m.is_capture()) put_piece(captured, to);
+    }
+    else if (flag == Move::EN_PASSANT)
+    {
+        move_piece(moved, to, from);
+        const Square cap_sq = to - pawn_push(us);
+        put_piece(captured, cap_sq);
+    }
+    else if (flag == Move::KING_CASTLE)
+    {
+        move_piece(moved, to, from);
+        const Piece rook = Piece::make(us, PieceType::ROOK);
+        move_piece(rook, Square::F1.relative_to(us), Square::H1.relative_to(us));
+    }
+    else if (flag == Move::QUEEN_CASTLE)
+    {
+        move_piece(moved, to, from);
+        const Piece rook = Piece::make(us, PieceType::ROOK);
+        move_piece(rook, Square::D1.relative_to(us), Square::A1.relative_to(us));
+    }
+    else
+    {
+        std::unreachable();
+    }
 }
 
 Position Position::startpos()
@@ -204,6 +392,8 @@ std::expected<Position, std::string> Position::from_fen(std::string_view fen)
     pos.m_root_fullmove = move_num;
     pos.m_root_side = pos.m_side_to_move;
     pos.m_game_ply = 0;
+
+    pos.m_hash_history[0] = zobrist::compute_hash(pos);
 
     return pos;
 }

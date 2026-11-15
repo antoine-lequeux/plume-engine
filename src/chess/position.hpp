@@ -41,7 +41,7 @@ public:
         return m_root_fullmove + (m_game_ply + offset) / 2;
     }
 
-    [[nodiscard]] StateInfo state() const { return m_state_history[m_game_ply]; }
+    [[nodiscard]] const StateInfo& state() const { return m_state_history[m_game_ply]; }
     [[nodiscard]] u64 hash() const { return m_hash_history[m_game_ply]; }
     [[nodiscard]] u64 hash_at(usize ply) const { return m_hash_history[ply]; }
 
@@ -79,6 +79,8 @@ private:
     Position();
 
     void put_piece(Piece p, Square sq);
+    void remove_piece(Piece p, Square sq);
+    void move_piece(Piece p, Square from, Square to);
 
     // Exact piece on every square
     alignas(64) SquareArray<Piece> m_board {};

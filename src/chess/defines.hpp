@@ -332,6 +332,12 @@ struct Square
 
     [[nodiscard]] static constexpr Square make(File f, Rank r) { return Square(static_cast<u8>((r.as_u8() << 3) | f.as_u8())); }
 
+    // Get the square between s1 and s2: midpoint(e2, e4) = e3
+    [[nodiscard]] static constexpr Square midpoint(Square s1, Square s2)
+    {
+        return Square(static_cast<u8>((s1.raw + s2.raw) >> 1));
+    }
+
     [[nodiscard]] constexpr File file(this Square self) { return File(static_cast<u8>(self.raw & 7)); }
     [[nodiscard]] constexpr Rank rank(this Square self) { return Rank(static_cast<u8>(self.raw >> 3)); }
 
@@ -733,6 +739,11 @@ inline constexpr Bitboard Bitboard::BLACK_OO_PATH {Bitboard::from_square(Square:
 inline constexpr Bitboard Bitboard::BLACK_OOO_PATH {
     Bitboard::from_square(Square::B8).raw | Bitboard::from_square(Square::C8).raw | Bitboard::from_square(Square::D8).raw
 };
+
+[[nodiscard]] constexpr Bitboard operator^(Square s1, Square s2)
+{
+    return Bitboard::from_square(s1) ^ Bitboard::from_square(s2);
+}
 
 struct Bitloop
 {
