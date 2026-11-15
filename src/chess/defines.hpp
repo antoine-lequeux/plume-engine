@@ -474,10 +474,7 @@ struct CastlingRights
         return CastlingRights(static_cast<u8>(a.raw & b.raw));
     }
 
-    [[nodiscard]] constexpr CastlingRights operator~(this CastlingRights a)
-    {
-        return CastlingRights(static_cast<u8>(~a.raw & ALL.raw));
-    }
+    [[nodiscard]] constexpr CastlingRights operator~(this CastlingRights a);
 
     constexpr CastlingRights& operator|=(CastlingRights b)
     {
@@ -502,6 +499,11 @@ inline constexpr CastlingRights CastlingRights::BLACK_OOO {1 << 3};
 inline constexpr CastlingRights CastlingRights::WHITE {static_cast<u8>(WHITE_OO.raw | WHITE_OOO.raw)};
 inline constexpr CastlingRights CastlingRights::BLACK {static_cast<u8>(BLACK_OO.raw | BLACK_OOO.raw)};
 inline constexpr CastlingRights CastlingRights::ALL {static_cast<u8>(WHITE.raw | BLACK.raw)};
+
+inline constexpr CastlingRights CastlingRights::operator~(this CastlingRights a)
+{
+    return CastlingRights(static_cast<u8>(~a.raw & ALL.raw));
+}
 
 inline constexpr const std::array<CastlingRights, 16>& CastlingRights::all()
 {
