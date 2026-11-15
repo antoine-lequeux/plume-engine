@@ -598,9 +598,6 @@ struct Bitboard
 
     [[nodiscard]] static constexpr Bitboard squares_below(Square sq) { return Bitboard(from_square(sq).raw - 1); }
 
-    [[nodiscard]] constexpr bool is_empty(this Bitboard self) { return self.raw == 0; }
-    [[nodiscard]] constexpr bool is_not_empty(this Bitboard self) { return self.raw != 0; }
-
     [[nodiscard]] constexpr u32 popcount(this Bitboard self) { return static_cast<u32>(std::popcount(self.raw)); }
 
     [[nodiscard]] constexpr Square lsb(this Bitboard self)
@@ -675,6 +672,8 @@ struct Bitboard
         raw ^= rhs.raw;
         return *this;
     }
+
+    constexpr operator bool(this Bitboard self) { return self.raw != 0; }
 
     // Operators with Square
     [[nodiscard]] constexpr Bitboard operator<<(this Bitboard self, Square s) { return Bitboard(self.raw << s.as_u64()); }

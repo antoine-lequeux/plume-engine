@@ -55,7 +55,7 @@ constexpr Bitboard rook_mask(Square sq)
     for (Direction d : ORTHOGONAL)
     {
         Bitboard curr = Bitboard::from_square(sq).shift(d);
-        while (curr.shift(d).is_not_empty())
+        while (curr.shift(d))
         {
             mask |= curr;
             curr = curr.shift(d);
@@ -71,7 +71,7 @@ constexpr Bitboard bishop_mask(Square sq)
     for (Direction d : DIAGONAL)
     {
         Bitboard curr = Bitboard::from_square(sq).shift(d);
-        while (curr.shift(d).is_not_empty())
+        while (curr.shift(d))
         {
             mask |= curr;
             curr = curr.shift(d);
@@ -87,10 +87,10 @@ constexpr Bitboard rook_attacks_slow(Square sq, Bitboard occ)
     for (Direction d : ORTHOGONAL)
     {
         Bitboard curr = Bitboard::from_square(sq).shift(d);
-        while (curr.is_not_empty())
+        while (curr)
         {
             attacks |= curr;
-            if ((curr & occ).is_not_empty()) break;
+            if (curr & occ) break;
             curr = curr.shift(d);
         }
     }
@@ -104,10 +104,10 @@ constexpr Bitboard bishop_attacks_slow(Square sq, Bitboard occ)
     for (Direction d : DIAGONAL)
     {
         Bitboard curr = Bitboard::from_square(sq).shift(d);
-        while (curr.is_not_empty())
+        while (curr)
         {
             attacks |= curr;
-            if ((curr & occ).is_not_empty()) break;
+            if (curr & occ) break;
             curr = curr.shift(d);
         }
     }
@@ -118,7 +118,7 @@ constexpr Bitboard index_to_occupancy(usize index, Bitboard mask)
 {
     Bitboard occ = Bitboard::EMPTY;
     u32 j = 0;
-    while (mask.is_not_empty())
+    while (mask)
     {
         const Square sq = mask.pop_lsb();
         if ((index & (1ULL << j)) != 0) occ |= sq;

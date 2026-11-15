@@ -10,7 +10,7 @@ constexpr Bitboard ray(Square sq, Direction d)
 {
     Bitboard result = Bitboard::EMPTY;
     Bitboard curr = Bitboard::from_square(sq).shift(d);
-    while (curr.is_not_empty())
+    while (curr)
     {
         result |= curr;
         curr = curr.shift(d);
@@ -65,7 +65,7 @@ constexpr SquareArray<SquareArray<Bitboard>> build_between()
         {
             Bitboard between = Bitboard::EMPTY;
             Bitboard curr = Bitboard::from_square(from).shift(d);
-            while (curr.is_not_empty())
+            while (curr)
             {
                 table[from][curr.lsb()] = between;
                 between |= curr;
@@ -85,7 +85,7 @@ constexpr SquareArray<SquareArray<Bitboard>> build_line()
         {
             const Bitboard full_line = ray(from, d) | Bitboard::from_square(from) | ray(from, -d);
             Bitboard curr = Bitboard::from_square(from).shift(d);
-            while (curr.is_not_empty())
+            while (curr)
             {
                 table[from][curr.lsb()] = full_line;
                 curr = curr.shift(d);
