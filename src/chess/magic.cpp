@@ -139,7 +139,7 @@ void init_magic()
         Magic& rook_m = ROOK_MAGICS[sq];
         rook_m.mask = rook_mask(sq);
         rook_m.magic = ROOK_MAGIC_NUMBERS[sq];
-        rook_m.shift = static_cast<u32>(64 - rook_m.mask.popcount());
+        rook_m.shift = 64 - rook_m.mask.popcount();
         rook_m.attacks = rook_ptr;
 
         const usize rook_size = 1ULL << rook_m.mask.popcount();
@@ -154,7 +154,7 @@ void init_magic()
         Magic& bishop_m = BISHOP_MAGICS[sq];
         bishop_m.mask = bishop_mask(sq);
         bishop_m.magic = BISHOP_MAGIC_NUMBERS[sq];
-        bishop_m.shift = static_cast<u32>(64 - bishop_m.mask.popcount());
+        bishop_m.shift = 64 - bishop_m.mask.popcount();
         bishop_m.attacks = bishop_ptr;
 
         const usize bishop_size = 1ULL << bishop_m.mask.popcount();

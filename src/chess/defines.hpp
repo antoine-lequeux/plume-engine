@@ -35,11 +35,11 @@ struct Color
     static const Color WHITE;
     static const Color BLACK;
 
-    [[nodiscard]] constexpr usize as_usize(this Color self) { return self.raw; }
+    [[nodiscard]] constexpr usize as_index(this Color self) { return static_cast<usize>(self.raw); }
 
     [[nodiscard]] static constexpr const std::array<Color, 2>& all();
 
-    [[nodiscard]] constexpr Color operator!(this Color self) { return Color(static_cast<u8>(self.raw ^ 1)); }
+    [[nodiscard]] constexpr Color operator!(this Color self) { return Color(self.raw ^ 1); }
 
     [[nodiscard]] constexpr bool operator==(const Color&) const = default;
 };
@@ -55,10 +55,10 @@ inline constexpr const std::array<Color, 2>& Color::all()
 
 struct Direction
 {
-    i8 value;
+    i8 raw;
 
     constexpr Direction() = default;
-    explicit constexpr Direction(i8 v) : value(v) {}
+    explicit constexpr Direction(i8 v) : raw(v) {}
 
     static const Direction N;
     static const Direction E;
@@ -72,12 +72,9 @@ struct Direction
 
     [[nodiscard]] static constexpr const std::array<Direction, 8>& all();
 
-    [[nodiscard]] constexpr Direction operator*(this Direction self, i8 scale)
-    {
-        return Direction(static_cast<i8>(self.value * scale));
-    }
+    [[nodiscard]] constexpr Direction operator*(this Direction self, i8 scale) { return Direction(self.raw * scale); }
 
-    [[nodiscard]] constexpr Direction operator-(this Direction self) { return Direction(static_cast<i8>(-self.value)); }
+    [[nodiscard]] constexpr Direction operator-(this Direction self) { return Direction(static_cast<i8>(-self.raw)); }
 
     [[nodiscard]] constexpr bool operator==(const Direction&) const = default;
 };
@@ -119,12 +116,11 @@ struct PieceType
     static const PieceType KING;
     static const PieceType NONE;
 
-    [[nodiscard]] constexpr u8 as_u8(this PieceType self) { return self.raw; }
-    [[nodiscard]] constexpr usize as_usize(this PieceType self) { return self.raw; }
+    [[nodiscard]] constexpr usize as_index(this PieceType self) { return static_cast<usize>(self.raw); }
 
     [[nodiscard]] static constexpr const std::array<PieceType, 6>& all();
 
-    [[nodiscard]] constexpr u8 operator-(this PieceType self, PieceType rhs) { return static_cast<u8>(self.raw - rhs.raw); }
+    [[nodiscard]] constexpr u8 operator-(this PieceType self, PieceType rhs) { return self.raw - rhs.raw; }
 
     [[nodiscard]] constexpr bool operator==(const PieceType&) const = default;
 };
@@ -167,7 +163,7 @@ struct Piece
 
     static const Piece NONE;
 
-    [[nodiscard]] static constexpr Piece make(Color c, PieceType pt) { return Piece(static_cast<u8>(c.raw * 6 + pt.raw)); }
+    [[nodiscard]] static constexpr Piece make(Color c, PieceType pt) { return Piece(c.raw * 6 + pt.raw); }
 
     [[nodiscard]] constexpr Color color(this Piece self)
     {
@@ -177,7 +173,7 @@ struct Piece
 
     [[nodiscard]] constexpr PieceType piece_type(this Piece self)
     {
-        const u8 pt_val = self.raw >= 6 ? static_cast<u8>(self.raw - 6) : self.raw;
+        const u8 pt_val = self.raw >= 6 ? self.raw - 6 : self.raw;
         return PieceType(pt_val);
     }
 
@@ -188,7 +184,7 @@ struct Piece
         return CHARS[self.raw];
     }
 
-    [[nodiscard]] constexpr usize as_usize(this Piece self) { return self.raw; }
+    [[nodiscard]] constexpr usize as_index(this Piece self) { return static_cast<usize>(self.raw); }
 
     [[nodiscard]] static constexpr const std::array<Piece, 12>& all();
 
@@ -223,7 +219,7 @@ inline constexpr const std::array<Piece, 12>& Piece::all()
 [[nodiscard]] constexpr char piece_to_char(Piece p)
 {
     constexpr char CHARS[] = "PNBRQKpnbrqk.";
-    return CHARS[p.as_usize()];
+    return CHARS[p.as_index()];
 }
 
 struct File
@@ -244,8 +240,7 @@ struct File
 
     [[nodiscard]] static constexpr const std::array<File, 8>& all();
 
-    [[nodiscard]] constexpr u8 as_u8(this File self) { return self.raw; }
-    [[nodiscard]] constexpr usize as_usize(this File self) { return self.raw; }
+    [[nodiscard]] constexpr usize as_index(this File self) { return static_cast<usize>(self.raw); }
 
     [[nodiscard]] constexpr auto operator<=>(const File&) const = default;
 };
@@ -283,13 +278,9 @@ struct Rank
 
     [[nodiscard]] static constexpr const std::array<Rank, 8>& all();
 
-    [[nodiscard]] constexpr u8 as_u8(this Rank self) { return self.raw; }
-    [[nodiscard]] constexpr usize as_usize(this Rank self) { return self.raw; }
+    [[nodiscard]] constexpr usize as_index(this Rank self) { return static_cast<usize>(self.raw); }
 
-    [[nodiscard]] constexpr Rank relative_to(this Rank self, Color c)
-    {
-        return Rank(static_cast<u8>(self.raw ^ (c.as_usize() * 7)));
-    }
+    [[nodiscard]] constexpr Rank relative_to(this Rank self, Color c) { return Rank(self.raw ^ (c.raw * 7)); }
 
     [[nodiscard]] constexpr auto operator<=>(const Rank&) const = default;
 };
@@ -326,39 +317,25 @@ struct Square
     static const Square A8, B8, C8, D8, E8, F8, G8, H8;
     static const Square NONE;
 
-    [[nodiscard]] constexpr usize as_usize(this Square self) { return self.raw; }
-    [[nodiscard]] constexpr u8 as_u8(this Square self) { return self.raw; }
-    [[nodiscard]] constexpr u64 as_u64(this Square self) { return self.raw; }
+    [[nodiscard]] constexpr usize as_index(this Square self) { return static_cast<usize>(self.raw); }
 
-    [[nodiscard]] static constexpr Square make(File f, Rank r) { return Square(static_cast<u8>((r.as_u8() << 3) | f.as_u8())); }
+    [[nodiscard]] static constexpr Square make(File f, Rank r) { return Square(static_cast<u8>((r.raw << 3) | f.raw)); }
 
     // Get the square between s1 and s2: midpoint(e2, e4) = e3
-    [[nodiscard]] static constexpr Square midpoint(Square s1, Square s2)
-    {
-        return Square(static_cast<u8>((s1.raw + s2.raw) >> 1));
-    }
+    [[nodiscard]] static constexpr Square midpoint(Square s1, Square s2) { return Square((s1.raw + s2.raw) >> 1); }
 
-    [[nodiscard]] constexpr File file(this Square self) { return File(static_cast<u8>(self.raw & 7)); }
-    [[nodiscard]] constexpr Rank rank(this Square self) { return Rank(static_cast<u8>(self.raw >> 3)); }
+    [[nodiscard]] constexpr File file(this Square self) { return File(self.raw & 7); }
+    [[nodiscard]] constexpr Rank rank(this Square self) { return Rank(self.raw >> 3); }
 
-    [[nodiscard]] constexpr Square relative_to(this Square self, Color c)
-    {
-        return Square(static_cast<u8>(self.raw ^ (c.as_usize() * 56)));
-    }
+    [[nodiscard]] constexpr Square relative_to(this Square self, Color c) { return Square(self.raw ^ (c.raw * 56)); }
 
-    [[nodiscard]] constexpr Square flip_horizontal(this Square self) { return Square(static_cast<u8>(self.raw ^ 7)); }
+    [[nodiscard]] constexpr Square flip_horizontal(this Square self) { return Square(self.raw ^ 7); }
 
     [[nodiscard]] static constexpr const std::array<Square, 64>& all();
 
-    [[nodiscard]] constexpr Square operator+(this Square self, Direction d)
-    {
-        return Square(static_cast<u8>(self.raw + static_cast<u8>(d.value)));
-    }
+    [[nodiscard]] constexpr Square operator+(this Square self, Direction d) { return Square(static_cast<u8>(self.raw + d.raw)); }
 
-    [[nodiscard]] constexpr Square operator-(this Square self, Direction d)
-    {
-        return Square(static_cast<u8>(self.raw - static_cast<u8>(d.value)));
-    }
+    [[nodiscard]] constexpr Square operator-(this Square self, Direction d) { return Square(static_cast<u8>(self.raw - d.raw)); }
 
     [[nodiscard]] constexpr auto operator<=>(const Square&) const = default;
 };
@@ -463,7 +440,7 @@ struct CastlingRights
     constexpr CastlingRights() = default;
     explicit constexpr CastlingRights(u8 r) : raw(r) {}
 
-    [[nodiscard]] constexpr usize as_usize(this CastlingRights self) { return self.raw; }
+    [[nodiscard]] constexpr usize as_index(this CastlingRights self) { return static_cast<usize>(self.raw); }
 
     [[nodiscard]] constexpr bool is_empty(this CastlingRights self) { return self.raw == 0; }
     [[nodiscard]] constexpr bool has(this CastlingRights self, CastlingRights right) { return (self.raw & right.raw) != 0; }
@@ -472,12 +449,12 @@ struct CastlingRights
 
     [[nodiscard]] constexpr CastlingRights operator|(this CastlingRights a, CastlingRights b)
     {
-        return CastlingRights(static_cast<u8>(a.raw | b.raw));
+        return CastlingRights(a.raw | b.raw);
     }
 
     [[nodiscard]] constexpr CastlingRights operator&(this CastlingRights a, CastlingRights b)
     {
-        return CastlingRights(static_cast<u8>(a.raw & b.raw));
+        return CastlingRights(a.raw & b.raw);
     }
 
     [[nodiscard]] constexpr CastlingRights operator~(this CastlingRights a);
@@ -502,13 +479,13 @@ inline constexpr CastlingRights CastlingRights::WHITE_OO {1 << 0};
 inline constexpr CastlingRights CastlingRights::WHITE_OOO {1 << 1};
 inline constexpr CastlingRights CastlingRights::BLACK_OO {1 << 2};
 inline constexpr CastlingRights CastlingRights::BLACK_OOO {1 << 3};
-inline constexpr CastlingRights CastlingRights::WHITE {static_cast<u8>(WHITE_OO.raw | WHITE_OOO.raw)};
-inline constexpr CastlingRights CastlingRights::BLACK {static_cast<u8>(BLACK_OO.raw | BLACK_OOO.raw)};
-inline constexpr CastlingRights CastlingRights::ALL {static_cast<u8>(WHITE.raw | BLACK.raw)};
+inline constexpr CastlingRights CastlingRights::WHITE {WHITE_OO.raw | WHITE_OOO.raw};
+inline constexpr CastlingRights CastlingRights::BLACK {BLACK_OO.raw | BLACK_OOO.raw};
+inline constexpr CastlingRights CastlingRights::ALL {WHITE.raw | BLACK.raw};
 
 inline constexpr CastlingRights CastlingRights::operator~(this CastlingRights a)
 {
-    return CastlingRights(static_cast<u8>(~a.raw & ALL.raw));
+    return CastlingRights(~a.raw & ALL.raw);
 }
 
 inline constexpr const std::array<CastlingRights, 16>& CastlingRights::all()
@@ -533,14 +510,14 @@ struct TypedArray
 
     [[nodiscard]] constexpr T& operator[](IndexType idx)
     {
-        assert(idx.as_usize() < N);
-        return data[idx.as_usize()];
+        assert(idx.as_index() < N);
+        return data[idx.as_index()];
     }
 
     [[nodiscard]] constexpr const T& operator[](IndexType idx) const
     {
-        assert(idx.as_usize() < N);
-        return data[idx.as_usize()];
+        assert(idx.as_index() < N);
+        return data[idx.as_index()];
     }
 
     [[nodiscard]] constexpr auto begin() { return data.begin(); }
@@ -594,7 +571,7 @@ struct Bitboard
     static const Bitboard BLACK_OO_PATH;
     static const Bitboard BLACK_OOO_PATH;
 
-    [[nodiscard]] static constexpr Bitboard from_square(Square sq) { return Bitboard(1ULL << sq.as_u64()); }
+    [[nodiscard]] static constexpr Bitboard from_square(Square sq) { return Bitboard(1ULL << sq.raw); }
 
     [[nodiscard]] static constexpr Bitboard squares_below(Square sq) { return Bitboard(from_square(sq).raw - 1); }
 
@@ -638,7 +615,7 @@ struct Bitboard
         constexpr u64 NOT_H = ~(0x0101010101010101ULL << 7);
         const u64 b = self.raw;
 
-        switch (d.value)
+        switch (d.raw)
         {
             case 8: return Bitboard(b << 8);
             case -8: return Bitboard(b >> 8);
@@ -676,8 +653,8 @@ struct Bitboard
     constexpr operator bool(this Bitboard self) { return self.raw != 0; }
 
     // Operators with Square
-    [[nodiscard]] constexpr Bitboard operator<<(this Bitboard self, Square s) { return Bitboard(self.raw << s.as_u64()); }
-    [[nodiscard]] constexpr Bitboard operator>>(this Bitboard self, Square s) { return Bitboard(self.raw >> s.as_u64()); }
+    [[nodiscard]] constexpr Bitboard operator<<(this Bitboard self, Square s) { return Bitboard(self.raw << s.raw); }
+    [[nodiscard]] constexpr Bitboard operator>>(this Bitboard self, Square s) { return Bitboard(self.raw >> s.raw); }
     [[nodiscard]] constexpr Bitboard operator|(this Bitboard self, Square s) { return self | from_square(s); }
     [[nodiscard]] constexpr Bitboard operator&(this Bitboard self, Square s) { return self & from_square(s); }
     [[nodiscard]] constexpr Bitboard operator^(this Bitboard self, Square s) { return self ^ from_square(s); }
@@ -770,7 +747,7 @@ struct Move
 
     [[nodiscard]] static constexpr Move make(Square from, Square to, u16 flag)
     {
-        return Move(static_cast<u16>(from.as_u8() | (static_cast<u16>(to.as_u8()) << 6) | (flag << 12)));
+        return Move(static_cast<u16>(from.raw | (static_cast<u16>(to.raw) << 6) | (flag << 12)));
     }
 
     [[nodiscard]] constexpr Square from(this Move self) { return Square(static_cast<u8>(self.data & 0x3F)); }
@@ -808,8 +785,8 @@ struct std::formatter<Move>
     auto format(Move m, FormatContext& ctx) const
     {
         char buf[5];
-        const u8 f = m.from().as_u8();
-        const u8 t = m.to().as_u8();
+        const u8 f = m.from().raw;
+        const u8 t = m.to().raw;
 
         buf[0] = static_cast<char>('a' + (f & 7));
         buf[1] = static_cast<char>('1' + (f >> 3));

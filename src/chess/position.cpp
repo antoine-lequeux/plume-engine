@@ -300,19 +300,19 @@ std::expected<Position, std::string> Position::from_fen(std::string_view fen)
         if (ch == '/')
         {
             if (file_idx != 8)
-                return std::unexpected(std::format("Rank {} has {} squares instead of 8.", rank.as_u8() + 1, file_idx));
+                return std::unexpected(std::format("Rank {} has {} squares instead of 8.", rank.raw + 1, file_idx));
             if (rank == Rank::R1) return std::unexpected("Too many ranks provided in FEN layout.");
-            rank = Rank(static_cast<u8>(rank.as_u8() - 1));
+            rank = Rank(rank.raw - 1);
             file_idx = 0;
         }
         else if (ch >= '1' && ch <= '8')
         {
             file_idx += static_cast<u8>(ch - '0');
-            if (file_idx > 8) return std::unexpected(std::format("Too many squares on rank {}.", rank.as_u8() + 1));
+            if (file_idx > 8) return std::unexpected(std::format("Too many squares on rank {}.", rank.raw + 1));
         }
         else
         {
-            if (file_idx >= 8) return std::unexpected(std::format("Too many squares on rank {}.", rank.as_u8() + 1));
+            if (file_idx >= 8) return std::unexpected(std::format("Too many squares on rank {}.", rank.raw + 1));
 
             const auto piece = piece_from_char(ch);
             if (!piece) return std::unexpected(std::format("Invalid piece character '{}' in FEN layout.", ch));
@@ -418,7 +418,7 @@ void Position::display(bool white_perspective) const
 
     for (Rank rank : ranks)
     {
-        std::format_to(std::back_inserter(out), "{} | ", rank.as_u8() + 1);
+        std::format_to(std::back_inserter(out), "{} | ", rank.raw + 1);
 
         for (File file : files)
         {
