@@ -744,40 +744,6 @@ inline constexpr Bitboard Bitboard::BLACK_OOO_PATH {
     return Bitboard::from_square(s1) ^ Bitboard::from_square(s2);
 }
 
-struct Bitloop
-{
-    Bitboard mask;
-
-    constexpr Bitloop() = default;
-    constexpr explicit Bitloop(Bitboard b) : mask(b) {}
-
-    struct Iterator
-    {
-        using iterator_concept = std::forward_iterator_tag;
-        using difference_type = std::ptrdiff_t;
-        using value_type = Square;
-
-        Bitboard mask;
-
-        constexpr bool operator==(const Iterator& other) const = default;
-        constexpr Iterator& operator++()
-        {
-            mask.raw &= mask.raw - 1;
-            return *this;
-        }
-        constexpr Iterator operator++(int)
-        {
-            Iterator tmp = *this;
-            ++(*this);
-            return tmp;
-        }
-        [[nodiscard]] constexpr Square operator*() const { return mask.lsb(); }
-    };
-
-    [[nodiscard]] constexpr Iterator begin() const { return {mask}; }
-    [[nodiscard]] constexpr Iterator end() const { return {Bitboard::EMPTY}; }
-};
-
 struct Move
 {
     u16 data;
@@ -882,7 +848,6 @@ static_assert(std::is_trivial_v<PieceTypeArray<i32>>);
 static_assert(std::is_trivial_v<ColorArray<i32>>);
 static_assert(std::is_trivial_v<PieceArray<i32>>);
 static_assert(std::is_trivial_v<CastlingArray<i32>>);
-static_assert(std::is_trivial_v<Bitloop>);
 
 static_assert(sizeof(Color) == 1 && std::is_trivially_copyable_v<Color>);
 static_assert(sizeof(Direction) == 1 && std::is_trivially_copyable_v<Direction>);
@@ -892,7 +857,6 @@ static_assert(sizeof(File) == 1 && std::is_trivially_copyable_v<File>);
 static_assert(sizeof(Rank) == 1 && std::is_trivially_copyable_v<Rank>);
 static_assert(sizeof(Square) == 1 && std::is_trivially_copyable_v<Square>);
 static_assert(sizeof(Bitboard) == 8 && std::is_trivially_copyable_v<Bitboard>);
-static_assert(sizeof(Bitloop) == 8 && std::is_trivially_copyable_v<Bitloop>);
 static_assert(sizeof(Move) == 2 && std::is_trivially_copyable_v<Move>);
 static_assert(sizeof(CastlingRights) == 1 && std::is_trivially_copyable_v<CastlingRights>);
 
@@ -904,7 +868,6 @@ static_assert(std::is_nothrow_copy_constructible_v<File> && std::is_nothrow_move
 static_assert(std::is_nothrow_copy_constructible_v<Rank> && std::is_nothrow_move_constructible_v<Rank>);
 static_assert(std::is_nothrow_copy_constructible_v<Square> && std::is_nothrow_move_constructible_v<Square>);
 static_assert(std::is_nothrow_copy_constructible_v<Bitboard> && std::is_nothrow_move_constructible_v<Bitboard>);
-static_assert(std::is_nothrow_copy_constructible_v<Bitloop> && std::is_nothrow_move_constructible_v<Bitloop>);
 static_assert(std::is_nothrow_copy_constructible_v<Move> && std::is_nothrow_move_constructible_v<Move>);
 static_assert(std::is_nothrow_copy_constructible_v<CastlingRights> && std::is_nothrow_move_constructible_v<CastlingRights>);
 static_assert(std::is_nothrow_copy_constructible_v<SquareArray<i32>> && std::is_nothrow_move_constructible_v<SquareArray<i32>>);

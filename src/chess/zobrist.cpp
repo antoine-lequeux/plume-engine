@@ -7,7 +7,7 @@ namespace zobrist
 u64 compute_hash(const Position& pos)
 {
     u64 h = 0;
-    for (Square sq : Bitloop {pos.occupancy()}) h ^= piece_key(pos.piece_at(sq), sq);
+    for (Square sq : pos.occupancy()) h ^= piece_key(pos.piece_at(sq), sq);
 
     if (pos.side_to_move() == Color::BLACK) h ^= side_key();
 
