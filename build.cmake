@@ -10,6 +10,22 @@ endif()
 if(NOT DEFINED PGO)
     set(PGO OFF)
 endif()
+if(NOT DEFINED BUILD)
+    set(BUILD "release")
+endif()
+
+string(TOLOWER "${BUILD}" BUILD_LOWER)
+if(BUILD_LOWER STREQUAL "debug")
+    set(CONFIG_TYPE "Debug")
+elseif(BUILD_LOWER STREQUAL "release")
+    set(CONFIG_TYPE "Release")
+else()
+    message(FATAL_ERROR "BUILD must be 'release' or 'debug', got '${BUILD}'")
+endif()
+
+if(PGO AND CONFIG_TYPE STREQUAL "Debug")
+    message(FATAL_ERROR "PGO cannot be used with BUILD=debug")
+endif()
 
 # Set compilers
 if(COMP STREQUAL "clang")
@@ -26,7 +42,12 @@ if(PGO)
     set(DIR_PREFIX "pgo-")
 endif()
 
-set(BUILD_DIR "${CMAKE_CURRENT_LIST_DIR}/build/${DIR_PREFIX}${COMP}-${ARCH}")
+set(BUILD_SUFFIX "")
+if(CONFIG_TYPE STREQUAL "Debug")
+    set(BUILD_SUFFIX "-debug")
+endif()
+
+set(BUILD_DIR "${CMAKE_CURRENT_LIST_DIR}/build/${DIR_PREFIX}${COMP}-${ARCH}${BUILD_SUFFIX}")
 
 set(TARGET_NAME "plume")
 set(EXE_SUFFIX "")
@@ -46,16 +67,28 @@ endif()
 # Build logic
 # ---------------------------------------------------------
 if(NOT PGO)
-    message(STATUS "==> Configuring [${COMP} | ${ARCH}]...")
-    execute_process(
-        COMMAND ${CMAKE_COMMAND} -B ${BUILD_DIR} ${GEN_ARGS}
-            -DCMAKE_BUILD_TYPE=Release
-            -DCMAKE_CXX_COMPILER=${CXX_BIN}
-            -DARCH=${ARCH}
-            -DPGO=OFF
-        COMMAND_ERROR_IS_FATAL ANY
-    )
-    message(STATUS "==> Compiling binary...")
+    set(CONFIG_STAMP "${BUILD_DIR}/.configured_stamp")
+    set(NEED_CONFIG FALSE)
+    if(NOT EXISTS "${BUILD_DIR}/CMakeCache.txt" OR NOT EXISTS "${CONFIG_STAMP}")
+        set(NEED_CONFIG TRUE)
+    elseif("${CMAKE_CURRENT_LIST_DIR}/CMakeLists.txt" IS_NEWER_THAN "${CONFIG_STAMP}")
+        set(NEED_CONFIG TRUE)
+    endif()
+
+    if(NEED_CONFIG)
+        message(STATUS "==> Configuring [${COMP} | ${ARCH} | ${CONFIG_TYPE}]...")
+        execute_process(
+            COMMAND ${CMAKE_COMMAND} -B ${BUILD_DIR} ${GEN_ARGS}
+                -DCMAKE_BUILD_TYPE=${CONFIG_TYPE}
+                -DCMAKE_CXX_COMPILER=${CXX_BIN}
+                -DARCH=${ARCH}
+                -DPGO=OFF
+            COMMAND_ERROR_IS_FATAL ANY
+        )
+        file(TOUCH "${CONFIG_STAMP}")
+    endif()
+
+    message(STATUS "==> Compiling binary [${COMP} | ${ARCH} | ${CONFIG_TYPE}]...")
     execute_process(
         COMMAND ${CMAKE_COMMAND} --build ${BUILD_DIR} -j
         COMMAND_ERROR_IS_FATAL ANY
