@@ -70,6 +70,7 @@ target_sources(plume PRIVATE
     src/chess/magic.cpp
     src/chess/zobrist.cpp
     src/chess/movegen.cpp
+    src/utils/uci.cpp
 )
 
 # Allow #embed and #include to resolve relative to project root and src/
