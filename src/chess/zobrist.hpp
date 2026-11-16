@@ -57,18 +57,20 @@ inline constexpr u64 SIDE_KEY = ZOBRIST_DATA.side_key;
 
 [[nodiscard]] constexpr u64 piece_key(Piece p, Square sq)
 {
-    assert(p != Piece::NONE);
+    __ASSERT__(p.raw < 12);
+    __ASSERT__(sq.raw < 64);
     return PIECE_KEYS[p][sq];
 }
 
 [[nodiscard]] constexpr u64 castling_key(CastlingRights cr)
 {
+    __ASSERT__(cr.raw < 16);
     return CASTLING_KEYS[cr];
 }
 
 [[nodiscard]] constexpr u64 ep_key(Square sq)
 {
-    if (sq == Square::NONE) return 0;
+    __ASSERT__(sq.raw < 64);
     return EP_KEYS[sq];
 }
 

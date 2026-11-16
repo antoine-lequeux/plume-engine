@@ -143,44 +143,53 @@ namespace attacks
 
 [[nodiscard]] constexpr Bitboard knight(Square sq)
 {
+    __ASSERT__(sq.raw < 64);
     return priv::KNIGHT_ATTACKS[sq];
 }
 
 [[nodiscard]] constexpr Bitboard king(Square sq)
 {
+    __ASSERT__(sq.raw < 64);
     return priv::KING_ATTACKS[sq];
 }
 
 // Squares attacked by a pawn of this color on 'sq'
 [[nodiscard]] constexpr Bitboard pawn(Square sq, Color color)
 {
+    __ASSERT__(sq.raw < 64);
+    __ASSERT__(color.raw < 2);
     return priv::PAWN_ATTACKS[color][sq];
 }
 
 [[nodiscard]] constexpr Bitboard rook_empty(Square sq)
 {
+    __ASSERT__(sq.raw < 64);
     return priv::ROOK_EMPTY_ATTACKS[sq];
 }
 
 [[nodiscard]] constexpr Bitboard bishop_empty(Square sq)
 {
+    __ASSERT__(sq.raw < 64);
     return priv::BISHOP_EMPTY_ATTACKS[sq];
 }
 
 [[nodiscard]] inline Bitboard rook(Square sq, Bitboard occ)
 {
+    __ASSERT__(sq.raw < 64);
     const Magic& m = ROOK_MAGICS[sq];
     return m.attacks[m.index(occ)];
 }
 
 [[nodiscard]] inline Bitboard bishop(Square sq, Bitboard occ)
 {
+    __ASSERT__(sq.raw < 64);
     const Magic& m = BISHOP_MAGICS[sq];
     return m.attacks[m.index(occ)];
 }
 
 [[nodiscard]] inline Bitboard queen(Square sq, Bitboard occ)
 {
+    __ASSERT__(sq.raw < 64);
     return rook(sq, occ) | bishop(sq, occ);
 }
 } // namespace attacks
@@ -188,16 +197,21 @@ namespace attacks
 // Squares strictly between two aligned squares
 [[nodiscard]] constexpr Bitboard squares_between(Square from, Square to)
 {
+    __ASSERT__(from.raw < 64);
+    __ASSERT__(to.raw < 64);
     return priv::BETWEEN[from][to];
 }
 
 // All squares on the line through two aligned squares, including those squares
 [[nodiscard]] constexpr Bitboard line_through(Square from, Square to)
 {
+    __ASSERT__(from.raw < 64);
+    __ASSERT__(to.raw < 64);
     return priv::LINE[from][to];
 }
 
 [[nodiscard]] constexpr CastlingRights castling_mask(Square sq)
 {
+    __ASSERT__(sq.raw < 64);
     return priv::CASTLING_MASKS[sq];
 }

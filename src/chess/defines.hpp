@@ -25,6 +25,12 @@ using usize = std::size_t;
 using f32 = float;
 using f64 = double;
 
+#if defined(NDEBUG)
+    #define __ASSERT__(condition) [[assume(condition)]]
+#else
+    #define __ASSERT__(condition) assert(condition)
+#endif
+
 struct Color
 {
     u8 raw;
@@ -35,11 +41,19 @@ struct Color
     static const Color WHITE;
     static const Color BLACK;
 
-    [[nodiscard]] constexpr usize as_index(this Color self) { return static_cast<usize>(self.raw); }
+    [[nodiscard]] constexpr usize as_index(this Color self)
+    {
+        __ASSERT__(self.raw < 2);
+        return static_cast<usize>(self.raw);
+    }
 
     [[nodiscard]] static constexpr const std::array<Color, 2>& all();
 
-    [[nodiscard]] constexpr Color operator!(this Color self) { return Color(self.raw ^ 1); }
+    [[nodiscard]] constexpr Color operator!(this Color self)
+    {
+        __ASSERT__(self.raw < 2);
+        return Color(self.raw ^ 1);
+    }
 
     [[nodiscard]] constexpr bool operator==(const Color&) const = default;
 };
@@ -116,7 +130,11 @@ struct PieceType
     static const PieceType KING;
     static const PieceType NONE;
 
-    [[nodiscard]] constexpr usize as_index(this PieceType self) { return static_cast<usize>(self.raw); }
+    [[nodiscard]] constexpr usize as_index(this PieceType self)
+    {
+        __ASSERT__(self.raw < 6);
+        return static_cast<usize>(self.raw);
+    }
 
     [[nodiscard]] static constexpr const std::array<PieceType, 6>& all();
 
@@ -163,16 +181,18 @@ struct Piece
 
     static const Piece NONE;
 
-    [[nodiscard]] static constexpr Piece make(Color c, PieceType pt) { return Piece(c.raw * 6 + pt.raw); }
+    [[nodiscard]] static constexpr Piece make(Color c, PieceType pt) { return Piece(static_cast<u8>(c.raw * 6 + pt.raw)); }
 
     [[nodiscard]] constexpr Color color(this Piece self)
     {
-        assert(self.raw != Piece::NONE.raw);
+        __ASSERT__(self.raw != Piece::NONE.raw);
+        __ASSERT__(self.raw < 12);
         return self.raw >= 6 ? Color::BLACK : Color::WHITE;
     }
 
     [[nodiscard]] constexpr PieceType piece_type(this Piece self)
     {
+        __ASSERT__(self.raw <= 12);
         const u8 pt_val = self.raw >= 6 ? self.raw - 6 : self.raw;
         return PieceType(pt_val);
     }
@@ -180,11 +200,15 @@ struct Piece
     [[nodiscard]] constexpr char as_char(this Piece self)
     {
         constexpr std::string_view CHARS = "PNBRQKpnbrqk.";
-        assert(self.raw < CHARS.size());
+        __ASSERT__(self.raw < 13);
         return CHARS[self.raw];
     }
 
-    [[nodiscard]] constexpr usize as_index(this Piece self) { return static_cast<usize>(self.raw); }
+    [[nodiscard]] constexpr usize as_index(this Piece self)
+    {
+        __ASSERT__(self.raw < 13);
+        return static_cast<usize>(self.raw);
+    }
 
     [[nodiscard]] static constexpr const std::array<Piece, 12>& all();
 
@@ -240,7 +264,11 @@ struct File
 
     [[nodiscard]] static constexpr const std::array<File, 8>& all();
 
-    [[nodiscard]] constexpr usize as_index(this File self) { return static_cast<usize>(self.raw); }
+    [[nodiscard]] constexpr usize as_index(this File self)
+    {
+        __ASSERT__(self.raw < 8);
+        return static_cast<usize>(self.raw);
+    }
 
     [[nodiscard]] constexpr auto operator<=>(const File&) const = default;
 };
@@ -278,7 +306,11 @@ struct Rank
 
     [[nodiscard]] static constexpr const std::array<Rank, 8>& all();
 
-    [[nodiscard]] constexpr usize as_index(this Rank self) { return static_cast<usize>(self.raw); }
+    [[nodiscard]] constexpr usize as_index(this Rank self)
+    {
+        __ASSERT__(self.raw < 8);
+        return static_cast<usize>(self.raw);
+    }
 
     [[nodiscard]] constexpr Rank relative_to(this Rank self, Color c) { return Rank(self.raw ^ (c.raw * 7)); }
 
@@ -317,25 +349,64 @@ struct Square
     static const Square A8, B8, C8, D8, E8, F8, G8, H8;
     static const Square NONE;
 
-    [[nodiscard]] constexpr usize as_index(this Square self) { return static_cast<usize>(self.raw); }
+    [[nodiscard]] constexpr usize as_index(this Square self)
+    {
+        __ASSERT__(self.raw < 64);
+        return static_cast<usize>(self.raw);
+    }
 
-    [[nodiscard]] static constexpr Square make(File f, Rank r) { return Square(static_cast<u8>((r.raw << 3) | f.raw)); }
+    [[nodiscard]] static constexpr Square make(File f, Rank r)
+    {
+        __ASSERT__(f.raw < 8);
+        __ASSERT__(r.raw < 8);
+        return Square(static_cast<u8>((r.raw << 3) | f.raw));
+    }
 
     // Get the square between s1 and s2: midpoint(e2, e4) = e3
-    [[nodiscard]] static constexpr Square midpoint(Square s1, Square s2) { return Square((s1.raw + s2.raw) >> 1); }
+    [[nodiscard]] static constexpr Square midpoint(Square s1, Square s2)
+    {
+        __ASSERT__(s1.raw < 64);
+        __ASSERT__(s2.raw < 64);
+        return Square(static_cast<u8>((s1.raw + s2.raw) >> 1));
+    }
 
-    [[nodiscard]] constexpr File file(this Square self) { return File(self.raw & 7); }
-    [[nodiscard]] constexpr Rank rank(this Square self) { return Rank(self.raw >> 3); }
+    [[nodiscard]] constexpr File file(this Square self)
+    {
+        __ASSERT__(self.raw < 64);
+        return File(self.raw & 7);
+    }
+    [[nodiscard]] constexpr Rank rank(this Square self)
+    {
+        __ASSERT__(self.raw < 64);
+        return Rank(self.raw >> 3);
+    }
 
-    [[nodiscard]] constexpr Square relative_to(this Square self, Color c) { return Square(self.raw ^ (c.raw * 56)); }
+    [[nodiscard]] constexpr Square relative_to(this Square self, Color c)
+    {
+        __ASSERT__(self.raw < 64);
+        __ASSERT__(c.raw < 2);
+        return Square(self.raw ^ (c.raw * 56));
+    }
 
-    [[nodiscard]] constexpr Square flip_horizontal(this Square self) { return Square(self.raw ^ 7); }
+    [[nodiscard]] constexpr Square flip_horizontal(this Square self)
+    {
+        __ASSERT__(self.raw < 64);
+        return Square(self.raw ^ 7);
+    }
 
     [[nodiscard]] static constexpr const std::array<Square, 64>& all();
 
-    [[nodiscard]] constexpr Square operator+(this Square self, Direction d) { return Square(static_cast<u8>(self.raw + d.raw)); }
+    [[nodiscard]] constexpr Square operator+(this Square self, Direction d)
+    {
+        __ASSERT__(self.raw < 64);
+        return Square(static_cast<u8>(self.raw + d.raw));
+    }
 
-    [[nodiscard]] constexpr Square operator-(this Square self, Direction d) { return Square(static_cast<u8>(self.raw - d.raw)); }
+    [[nodiscard]] constexpr Square operator-(this Square self, Direction d)
+    {
+        __ASSERT__(self.raw < 64);
+        return Square(static_cast<u8>(self.raw - d.raw));
+    }
 
     [[nodiscard]] constexpr auto operator<=>(const Square&) const = default;
 };
@@ -440,7 +511,11 @@ struct CastlingRights
     constexpr CastlingRights() = default;
     explicit constexpr CastlingRights(u8 r) : raw(r) {}
 
-    [[nodiscard]] constexpr usize as_index(this CastlingRights self) { return static_cast<usize>(self.raw); }
+    [[nodiscard]] constexpr usize as_index(this CastlingRights self)
+    {
+        __ASSERT__(self.raw < 16);
+        return static_cast<usize>(self.raw);
+    }
 
     [[nodiscard]] constexpr bool is_empty(this CastlingRights self) { return self.raw == 0; }
     [[nodiscard]] constexpr bool has(this CastlingRights self, CastlingRights right) { return (self.raw & right.raw) != 0; }
@@ -510,14 +585,14 @@ struct TypedArray
 
     [[nodiscard]] constexpr T& operator[](IndexType idx)
     {
-        assert(idx.as_index() < N);
-        return data[idx.as_index()];
+        __ASSERT__(idx.raw < N);
+        return data[idx.raw];
     }
 
     [[nodiscard]] constexpr const T& operator[](IndexType idx) const
     {
-        assert(idx.as_index() < N);
-        return data[idx.as_index()];
+        __ASSERT__(idx.raw < N);
+        return data[idx.raw];
     }
 
     [[nodiscard]] constexpr auto begin() { return data.begin(); }
@@ -571,20 +646,29 @@ struct Bitboard
     static const Bitboard BLACK_OO_PATH;
     static const Bitboard BLACK_OOO_PATH;
 
-    [[nodiscard]] static constexpr Bitboard from_square(Square sq) { return Bitboard(1ULL << sq.raw); }
+    [[nodiscard]] static constexpr Bitboard from_square(Square sq)
+    {
+        __ASSERT__(sq.raw < 64);
+        return Bitboard(1ULL << sq.raw);
+    }
 
-    [[nodiscard]] static constexpr Bitboard squares_below(Square sq) { return Bitboard(from_square(sq).raw - 1); }
+    [[nodiscard]] static constexpr Bitboard squares_below(Square sq)
+    {
+        __ASSERT__(sq.raw < 64);
+        return Bitboard(from_square(sq).raw - 1);
+    }
 
     [[nodiscard]] constexpr u32 popcount(this Bitboard self) { return static_cast<u32>(std::popcount(self.raw)); }
 
     [[nodiscard]] constexpr Square lsb(this Bitboard self)
     {
-        assert(self.raw != 0);
+        __ASSERT__(self.raw != 0);
         return Square(static_cast<u8>(std::countr_zero(self.raw)));
     }
 
     constexpr Square pop_lsb()
     {
+        __ASSERT__(raw != 0);
         const Square sq = lsb();
         raw &= raw - 1;
         return sq;
@@ -625,7 +709,7 @@ struct Bitboard
             case 7: return Bitboard((b & NOT_A) << 7);
             case -7: return Bitboard((b & NOT_H) >> 7);
             case -9: return Bitboard((b & NOT_A) >> 9);
-            default: return Bitboard(0);
+            default: __ASSERT__(false); return Bitboard(0);
         }
     }
 
@@ -653,14 +737,46 @@ struct Bitboard
     constexpr operator bool(this Bitboard self) { return self.raw != 0; }
 
     // Operators with Square
-    [[nodiscard]] constexpr Bitboard operator<<(this Bitboard self, Square s) { return Bitboard(self.raw << s.raw); }
-    [[nodiscard]] constexpr Bitboard operator>>(this Bitboard self, Square s) { return Bitboard(self.raw >> s.raw); }
-    [[nodiscard]] constexpr Bitboard operator|(this Bitboard self, Square s) { return self | from_square(s); }
-    [[nodiscard]] constexpr Bitboard operator&(this Bitboard self, Square s) { return self & from_square(s); }
-    [[nodiscard]] constexpr Bitboard operator^(this Bitboard self, Square s) { return self ^ from_square(s); }
-    constexpr Bitboard& operator|=(Square s) { return *this |= from_square(s); }
-    constexpr Bitboard& operator&=(Square s) { return *this &= from_square(s); }
-    constexpr Bitboard& operator^=(Square s) { return *this ^= from_square(s); }
+    [[nodiscard]] constexpr Bitboard operator<<(this Bitboard self, Square s)
+    {
+        __ASSERT__(s.raw < 64);
+        return Bitboard(self.raw << s.raw);
+    }
+    [[nodiscard]] constexpr Bitboard operator>>(this Bitboard self, Square s)
+    {
+        __ASSERT__(s.raw < 64);
+        return Bitboard(self.raw >> s.raw);
+    }
+    [[nodiscard]] constexpr Bitboard operator|(this Bitboard self, Square s)
+    {
+        __ASSERT__(s.raw < 64);
+        return self | from_square(s);
+    }
+    [[nodiscard]] constexpr Bitboard operator&(this Bitboard self, Square s)
+    {
+        __ASSERT__(s.raw < 64);
+        return self & from_square(s);
+    }
+    [[nodiscard]] constexpr Bitboard operator^(this Bitboard self, Square s)
+    {
+        __ASSERT__(s.raw < 64);
+        return self ^ from_square(s);
+    }
+    constexpr Bitboard& operator|=(Square s)
+    {
+        __ASSERT__(s.raw < 64);
+        return *this |= from_square(s);
+    }
+    constexpr Bitboard& operator&=(Square s)
+    {
+        __ASSERT__(s.raw < 64);
+        return *this &= from_square(s);
+    }
+    constexpr Bitboard& operator^=(Square s)
+    {
+        __ASSERT__(s.raw < 64);
+        return *this ^= from_square(s);
+    }
 
     [[nodiscard]] constexpr auto operator<=>(const Bitboard&) const = default;
 
@@ -679,7 +795,11 @@ struct Bitboard
             mask &= mask - 1;
             return *this;
         }
-        [[nodiscard]] constexpr Square operator*() const { return Square(static_cast<u8>(std::countr_zero(mask))); }
+        [[nodiscard]] constexpr Square operator*() const
+        {
+            __ASSERT__(mask != 0);
+            return Square(static_cast<u8>(std::countr_zero(mask)));
+        }
     };
 
     [[nodiscard]] constexpr Iterator begin(this Bitboard self) { return {self.raw}; }
@@ -762,7 +882,7 @@ struct Move
 
     [[nodiscard]] constexpr PieceType promotion_type(this Move self)
     {
-        assert(self.is_promotion());
+        __ASSERT__((self.data & (PROMO_KNIGHT << 12)) != 0);
         return PieceType(static_cast<u8>(((self.flag() & 0b0011)) + 1));
     }
 

@@ -46,9 +46,21 @@ public:
         return m_root_fullmove + (m_game_ply + offset) / 2;
     }
 
-    [[nodiscard]] const StateInfo& state() const { return m_state_history[m_game_ply]; }
-    [[nodiscard]] u64 hash() const { return m_hash_history[m_game_ply]; }
-    [[nodiscard]] u64 hash_at(usize ply) const { return m_hash_history[ply]; }
+    [[nodiscard]] const StateInfo& state() const
+    {
+        __ASSERT__(m_game_ply < 512);
+        return m_state_history[m_game_ply];
+    }
+    [[nodiscard]] u64 hash() const
+    {
+        __ASSERT__(m_game_ply < 512);
+        return m_hash_history[m_game_ply];
+    }
+    [[nodiscard]] u64 hash_at(usize ply) const
+    {
+        __ASSERT__(ply < 512);
+        return m_hash_history[ply];
+    }
 
     [[nodiscard]] bool is_draw() const
     {

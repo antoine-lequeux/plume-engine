@@ -46,6 +46,7 @@ compute_slider_checkers_and_pinned(Square ksq, Bitboard occ, Bitboard us_bb, Bit
 template <Color Us>
 [[nodiscard]] constexpr std::pair<Square, Square> castle_walk_squares(u16 flag)
 {
+    __ASSERT__(flag == Move::KING_CASTLE || flag == Move::QUEEN_CASTLE);
     if (flag == Move::KING_CASTLE) return {Square::F1.relative_to(Us), Square::G1.relative_to(Us)};
     return {Square::D1.relative_to(Us), Square::C1.relative_to(Us)};
 }
@@ -53,7 +54,11 @@ template <Color Us>
 [[nodiscard]] inline bool
 is_ep_legal(Square ksq, Square from, Square to, Color us, Bitboard occ, Bitboard bq, Bitboard rq, Bitboard checkers)
 {
+    __ASSERT__(ksq.raw < 64);
+    __ASSERT__(from.raw < 64);
+    __ASSERT__(to.raw < 64);
     const Square cap_sq = to - pawn_push(us);
+    __ASSERT__(cap_sq.raw < 64);
     if (checkers && checkers != Bitboard::from_square(cap_sq)) return false;
     const Bitboard occ_after = (occ ^ from ^ cap_sq) | to;
     return !is_attacked_by_slider(ksq, occ_after, bq, rq);
@@ -61,6 +66,9 @@ is_ep_legal(Square ksq, Square from, Square to, Color us, Bitboard occ, Bitboard
 
 [[nodiscard]] constexpr bool is_pinned_move_legal(Square ksq, Square from, Square to, Bitboard pinned)
 {
+    __ASSERT__(ksq.raw < 64);
+    __ASSERT__(from.raw < 64);
+    __ASSERT__(to.raw < 64);
     return !(pinned & from) || (line_through(ksq, from) & to);
 }
 
@@ -223,10 +231,14 @@ inline void generate_moves_for(const Position& pos, MoveList& list)
 template <Color Us>
 inline bool is_legal_helper(const Position& pos, Move m, Bitboard pinned, Bitboard checkers)
 {
+    __ASSERT__(m.data != 0);
     constexpr Color Them = !Us;
     const Square ksq = pos.king_square(Us);
     const Square from = m.from();
     const Square to = m.to();
+    __ASSERT__(ksq.raw < 64);
+    __ASSERT__(from.raw < 64);
+    __ASSERT__(to.raw < 64);
     const Bitboard occ = pos.occupancy();
 
     if (from == ksq)
@@ -361,6 +373,8 @@ bool is_pseudo_legal(const Position& pos, Move m)
 
     const Square from = m.from();
     const Square to = m.to();
+    __ASSERT__(from.raw < 64);
+    __ASSERT__(to.raw < 64);
     if (from == to) return false;
 
     const Piece p = pos.piece_at(from);
@@ -486,10 +500,14 @@ bool is_valid_and_legal(const Position& pos, Move m)
 template <Color Us>
 bool gives_check(const Position& pos, Move m)
 {
+    __ASSERT__(m.data != 0);
     constexpr Color Them = !Us;
     const Square their_ksq = pos.king_square(Them);
     const Square from = m.from();
     const Square to = m.to();
+    __ASSERT__(their_ksq.raw < 64);
+    __ASSERT__(from.raw < 64);
+    __ASSERT__(to.raw < 64);
     const PieceType placed_pt = m.is_promotion() ? m.promotion_type() : pos.piece_type_at(from);
 
     Bitboard occ = (pos.occupancy() ^ from) | to;
@@ -550,6 +568,7 @@ void filter_legal_moves(const Position& pos, MoveList& list)
 {
     constexpr Color Them = !Us;
     const Square ksq = pos.king_square(Us);
+    __ASSERT__(ksq.raw < 64);
     const Bitboard occ = pos.occupancy();
     const Bitboard us_bb = pos.pieces(Us);
 
@@ -571,6 +590,8 @@ void filter_legal_moves(const Position& pos, MoveList& list)
 
     const usize king_start = list.get_king_start();
     const usize len = list.size();
+    __ASSERT__(king_start <= len);
+    __ASSERT__(len <= MAX_MOVES);
     const Bitboard occ_without_king = occ ^ ksq;
 
     // Double check (only non-castling king moves can be legal)

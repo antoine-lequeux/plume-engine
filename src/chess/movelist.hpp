@@ -13,19 +13,19 @@ public:
 
     constexpr void push_back(Move mv)
     {
-        [[assume(m_size < MAX_MOVES)]];
+        __ASSERT__(m_size < MAX_MOVES);
         m_moves[m_size++] = mv;
     }
 
     [[nodiscard]] constexpr Move operator[](usize index) const
     {
-        [[assume(index < MAX_MOVES)]];
+        __ASSERT__(index < m_size);
         return m_moves[index];
     }
 
     [[nodiscard]] constexpr Move& operator[](usize index)
     {
-        [[assume(index < MAX_MOVES)]];
+        __ASSERT__(index < m_size);
         return m_moves[index];
     }
 
@@ -33,19 +33,19 @@ public:
 
     constexpr void pop_back()
     {
-        [[assume(m_size > 0)]];
+        __ASSERT__(m_size > 0);
         m_size--;
     }
 
     constexpr void remove(usize index)
     {
-        [[assume(index < m_size)]];
+        __ASSERT__(index < m_size);
         m_moves[index] = m_moves[--m_size];
     }
 
     constexpr void set_size(usize n)
     {
-        [[assume(n <= MAX_MOVES)]];
+        __ASSERT__(n <= MAX_MOVES);
         m_size = static_cast<u32>(n);
     }
 
@@ -54,7 +54,11 @@ public:
     [[nodiscard]] constexpr bool empty() const { return m_size == 0; }
     [[nodiscard]] constexpr usize capacity() const { return MAX_MOVES; }
 
-    constexpr void set_king_start() { m_king_start = m_size; }
+    constexpr void set_king_start()
+    {
+        __ASSERT__(m_size <= MAX_MOVES);
+        m_king_start = m_size;
+    }
     [[nodiscard]] constexpr usize king_start() const { return m_king_start; }
     [[nodiscard]] constexpr usize get_king_start() const { return m_king_start; }
 

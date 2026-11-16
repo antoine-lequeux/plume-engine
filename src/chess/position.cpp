@@ -81,6 +81,8 @@ Position& Position::operator=(const Position& other) noexcept
 
 void Position::put_piece(Piece p, Square sq)
 {
+    __ASSERT__(p.raw < 12);
+    __ASSERT__(sq.raw < 64);
     m_board[sq] = p;
     m_type_bb[p.piece_type()] |= sq;
     m_color_bb[p.color()] |= sq;
@@ -88,6 +90,8 @@ void Position::put_piece(Piece p, Square sq)
 
 void Position::remove_piece(Piece p, Square sq)
 {
+    __ASSERT__(p.raw < 12);
+    __ASSERT__(sq.raw < 64);
     m_board[sq] = Piece::NONE;
     m_type_bb[p.piece_type()] ^= sq;
     m_color_bb[p.color()] ^= sq;
@@ -95,6 +99,9 @@ void Position::remove_piece(Piece p, Square sq)
 
 void Position::move_piece(Piece p, Square from, Square to)
 {
+    __ASSERT__(p.raw < 12);
+    __ASSERT__(from.raw < 64);
+    __ASSERT__(to.raw < 64);
     m_board[from] = Piece::NONE;
     m_board[to] = p;
     const Bitboard bb = from ^ to;
@@ -104,13 +111,20 @@ void Position::move_piece(Piece p, Square from, Square to)
 
 void Position::make_move(Move m)
 {
+    __ASSERT__(m_game_ply < 511);
+    __ASSERT__(m.data != 0);
+
     const StateInfo& prev = m_state_history[m_game_ply];
     m_game_ply += 1;
     StateInfo& next = m_state_history[m_game_ply];
 
     const Square from = m.from();
     const Square to = m.to();
+    __ASSERT__(from.raw < 64);
+    __ASSERT__(to.raw < 64);
+
     const Piece moved = m_board[from];
+    __ASSERT__(moved.raw < 12);
     const PieceType pt = moved.piece_type();
     const Color us = m_side_to_move;
     const Color them = !us;
@@ -138,6 +152,7 @@ void Position::make_move(Move m)
     else if (flag == Move::CAPTURE)
     {
         const Piece captured = m_board[to];
+        __ASSERT__(captured.raw < 12);
         next.captured_piece = captured;
 
         m_board[from] = Piece::NONE;
@@ -157,6 +172,7 @@ void Position::make_move(Move m)
         if (m.is_capture())
         {
             const Piece captured = m_board[to];
+            __ASSERT__(captured.raw < 12);
             next.captured_piece = captured;
             remove_piece(captured, to);
             k ^= zobrist::piece_key(captured, to);
@@ -176,7 +192,9 @@ void Position::make_move(Move m)
     else if (flag == Move::EN_PASSANT)
     {
         const Square cap_sq = to - pawn_push(us);
+        __ASSERT__(cap_sq.raw < 64);
         const Piece captured = m_board[cap_sq];
+        __ASSERT__(captured.raw < 12);
         next.captured_piece = captured;
         remove_piece(captured, cap_sq);
         move_piece(moved, from, to);
@@ -204,6 +222,7 @@ void Position::make_move(Move m)
     }
     else
     {
+        __ASSERT__(false);
         std::unreachable();
     }
 
@@ -213,9 +232,16 @@ void Position::make_move(Move m)
 
 void Position::unmake_move(Move m)
 {
+    __ASSERT__(m_game_ply > 0);
+    __ASSERT__(m.data != 0);
+
     const Square from = m.from();
     const Square to = m.to();
+    __ASSERT__(from.raw < 64);
+    __ASSERT__(to.raw < 64);
+
     const Piece moved = m_board[to];
+    __ASSERT__(moved.raw < 12);
     const Piece captured = m_state_history[m_game_ply].captured_piece;
 
     m_side_to_move = !m_side_to_move;
@@ -231,6 +257,7 @@ void Position::unmake_move(Move m)
     }
     else if (flag == Move::CAPTURE)
     {
+        __ASSERT__(captured.raw < 12);
         m_board[to] = captured;
         m_board[from] = moved;
 
@@ -245,12 +272,18 @@ void Position::unmake_move(Move m)
     {
         remove_piece(moved, to);
         put_piece(Piece::make(us, PieceType::PAWN), from);
-        if (m.is_capture()) put_piece(captured, to);
+        if (m.is_capture())
+        {
+            __ASSERT__(captured.raw < 12);
+            put_piece(captured, to);
+        }
     }
     else if (flag == Move::EN_PASSANT)
     {
+        __ASSERT__(captured.raw < 12);
         move_piece(moved, to, from);
         const Square cap_sq = to - pawn_push(us);
+        __ASSERT__(cap_sq.raw < 64);
         put_piece(captured, cap_sq);
     }
     else if (flag == Move::KING_CASTLE)
@@ -267,6 +300,7 @@ void Position::unmake_move(Move m)
     }
     else
     {
+        __ASSERT__(false);
         std::unreachable();
     }
 }
