@@ -79,6 +79,12 @@ Position& Position::operator=(const Position& other) noexcept
     return *this;
 }
 
+bool Position::is_in_check() const
+{
+    const Square ksq = king_square(m_side_to_move);
+    return is_square_attacked(*this, ksq, !m_side_to_move, occupancy());
+}
+
 void Position::put_piece(Piece p, Square sq)
 {
     __ASSERT__(p.raw < 12);

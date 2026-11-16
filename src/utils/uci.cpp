@@ -1,11 +1,15 @@
 #include "uci.hpp"
 
 #include "chess/movegen.hpp"
+#include "eval/hce.hpp"
+#include "search/search.hpp"
 
 #include <chrono>
 #include <iostream>
 #include <iterator>
+#include <optional>
 #include <print>
+#include <thread>
 
 namespace
 {
@@ -74,9 +78,24 @@ inline void launch_enum(Position& pos, u8 max_depth)
 }
 } // namespace
 
+static std::atomic_bool stop_search {false};
+static std::thread search_thread;
+
+static void stop_search_thread()
+{
+    if (search_thread.joinable())
+    {
+        stop_search = true;
+        search_thread.join();
+    }
+}
+
 void uci_loop()
 {
     Position pos = Position::startpos();
+
+    auto main_state = std::make_unique<SearchState>();
+    main_state->stop = &stop_search;
 
     std::string line;
     while (std::getline(std::cin, line))
@@ -133,39 +152,152 @@ void uci_loop()
                 }
             }
         }
+        else if (cmd == "eval")
+        {
+            std::println("HCE score: {} cp", hce::evaluate(pos));
+        }
         else if (cmd == "d" || cmd == "display")
         {
             pos.display();
         }
         else if (cmd == "go")
         {
-            auto get_depth_safe = [](const std::string& tok) -> u8 {
-                u8 depth = 0;
-                auto [_, ec] = std::from_chars(tok.data(), tok.data() + tok.size(), depth);
-                if (ec == std::errc::invalid_argument)
-                    std::println(stderr, "The argument is not a number");
-                else if (ec == std::errc::result_out_of_range || depth < 1 || depth > 64)
-                    std::println(stderr, "Depth must be between 1 and 64");
-                else
-                    return depth;
+            stop_search_thread();
 
-                return 0;
+            stop_search = false;
+
+            i32 max_depth = 64;
+            u64 max_nodes = std::numeric_limits<u64>::max();
+            u64 move_time_ms = 0;
+
+            i64 wtime = -1, btime = -1;
+            u64 winc = 0, binc = 0;
+
+            bool skip_search = false;
+
+            auto get_integer_safe = []<std::integral T>(const std::string& tok, T min, T max) -> std::optional<T> {
+                T result = 0;
+                auto [_, ec] = std::from_chars(tok.data(), tok.data() + tok.size(), result);
+                if (ec == std::errc::invalid_argument)
+                    std::println(stderr, "The argument is not a number, got {}", tok);
+                else if (ec == std::errc::result_out_of_range || result < min || result > max)
+                    std::println(stderr, "Value must be between {} and {}, got {}", min, max, tok);
+                else
+                    return std::optional(result);
+
+                return std::nullopt;
             };
-            for (usize i = 1; i < tokens.size(); i++)
-                if (tokens[i] == "perft" && i + 1 < tokens.size())
+
+            for (usize i = 1; i < tokens.size(); ++i)
+            {
+                const std::string& tok = tokens[i];
+
+                if (tok == "perft" && i + 1 < tokens.size())
                 {
-                    u8 depth = get_depth_safe(tokens[++i]);
-                    if (depth > 0) launch_perft(pos, depth);
+                    if (auto res = get_integer_safe(tokens[++i], u8 {1}, u8 {64})) launch_perft(pos, *res);
+                    skip_search = true;
+                    break;
                 }
-                else if (tokens[i] == "enum" && i + 1 < tokens.size())
+                else if (tok == "enum" && i + 1 < tokens.size())
                 {
-                    u8 depth = get_depth_safe(tokens[++i]);
-                    if (depth > 0) launch_enum(pos, depth);
+                    if (auto res = get_integer_safe(tokens[++i], u8 {1}, u8 {64})) launch_enum(pos, *res);
+                    skip_search = true;
+                    break;
                 }
+                else if (tok == "depth" && i + 1 < tokens.size())
+                {
+                    if (auto res = get_integer_safe(tokens[++i], i32 {1}, i32 {64})) max_depth = *res;
+                    else skip_search = true;
+                }
+                else if (tok == "nodes" && i + 1 < tokens.size())
+                {
+                    if (auto res = get_integer_safe(tokens[++i], u64 {1}, std::numeric_limits<u64>::max())) max_nodes = *res;
+                    else skip_search = true;
+                }
+                else if (tok == "wtime" && i + 1 < tokens.size())
+                {
+                    if (auto res = get_integer_safe(tokens[++i], i64 {-1'000'000}, std::numeric_limits<i64>::max()))
+                        wtime = std::max<i64>(0, *res);
+                    else skip_search = true;
+                }
+                else if (tok == "btime" && i + 1 < tokens.size())
+                {
+                    if (auto res = get_integer_safe(tokens[++i], i64 {-1'000'000}, std::numeric_limits<i64>::max()))
+                        btime = std::max<i64>(0, *res);
+                    else skip_search = true;
+                }
+                else if (tok == "winc" && i + 1 < tokens.size())
+                {
+                    if (auto res = get_integer_safe(tokens[++i], u64 {0}, std::numeric_limits<u64>::max())) winc = *res;
+                    else skip_search = true;
+                }
+                else if (tok == "binc" && i + 1 < tokens.size())
+                {
+                    if (auto res = get_integer_safe(tokens[++i], u64 {0}, std::numeric_limits<u64>::max())) binc = *res;
+                    else skip_search = true;
+                }
+                else if (tok == "movetime" && i + 1 < tokens.size())
+                {
+                    if (auto res = get_integer_safe(tokens[++i], u64 {1}, std::numeric_limits<u64>::max())) move_time_ms = *res;
+                    else skip_search = true;
+                }
+            }
+
+            if (skip_search) continue;
+
+            constexpr i64 INF_TIME_MS = std::numeric_limits<i64>::max() / 4;
+            constexpr i64 MOVE_OVERHEAD_MS = 15; // Safety buffer for latency
+
+            i64 hard_limit_ms = INF_TIME_MS;
+            i64 soft_limit_ms = INF_TIME_MS;
+
+            if (move_time_ms > 0)
+            {
+                const i64 safe_move_time = std::max<i64>(1, static_cast<i64>(move_time_ms) - MOVE_OVERHEAD_MS);
+                hard_limit_ms = safe_move_time;
+                soft_limit_ms = safe_move_time;
+            }
+            else
+            {
+                const i64 our_time_raw = (pos.side_to_move() == Color::WHITE) ? wtime : btime;
+                const u64 our_inc = (pos.side_to_move() == Color::WHITE) ? winc : binc;
+
+                if (our_time_raw >= 0)
+                {
+                    const u64 usable_time = static_cast<u64>(std::max<i64>(1, our_time_raw - MOVE_OVERHEAD_MS));
+
+                    // Expected remaining moves
+                    const u64 est_moves_to_go = std::max<u64>(20, 40 - std::min<u64>(pos.game_ply() / 2, 20));
+
+                    // Allocate base time and cap increment contribution when very low on time
+                    const u64 inc_bonus = (usable_time > our_inc * 2) ? (our_inc * 3 / 4) : (our_inc / 2);
+                    const u64 base = (usable_time / est_moves_to_go) + inc_bonus;
+
+                    // Soft limit: target duration to start a new iterative deepening depth
+                    const u64 max_soft = std::max<u64>(1, (usable_time * 50) / 100);
+                    soft_limit_ms = static_cast<i64>(std::clamp<u64>(base, 1, max_soft));
+
+                    // Hard limit: abort mid-search when reached
+                    const u64 max_hard = std::max<u64>(1, (usable_time * 75) / 100);
+                    hard_limit_ms = static_cast<i64>(std::clamp<u64>(base * 3, 1, max_hard));
+                }
+            }
+
+            search_thread = std::thread(
+                launch_search, pos, max_depth, static_cast<u64>(hard_limit_ms), static_cast<u64>(soft_limit_ms), max_nodes,
+                main_state.get(), false
+            );
+        }
+        else if (cmd == "stop")
+        {
+            stop_search_thread();
         }
         else if (cmd == "quit")
         {
+            stop_search_thread();
             break;
         }
     }
+
+    stop_search_thread();
 }

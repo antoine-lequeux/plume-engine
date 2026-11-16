@@ -25,6 +25,9 @@ using usize = std::size_t;
 using f32 = float;
 using f64 = double;
 
+using Score = i32;
+using Ply = i32;
+
 #if defined(NDEBUG)
     #define __ASSERT__(condition) [[assume(condition)]]
 #else
@@ -578,9 +581,6 @@ struct TypedArray
 {
     std::array<T, N> data;
 
-    constexpr TypedArray() = default;
-    constexpr explicit TypedArray(std::array<T, N> init) : data(init) {}
-
     constexpr void fill(T val) { data.fill(val); }
 
     [[nodiscard]] constexpr T& operator[](IndexType idx)
@@ -612,6 +612,20 @@ template <typename T>
 using PieceArray = TypedArray<T, Piece, 12>;
 template <typename T>
 using CastlingArray = TypedArray<T, CastlingRights, 16>;
+
+constexpr PieceTypeArray<Score> PIECE_VALUES {
+    100, // PAWN
+    310, // KNIGHT
+    320, // BISHOP
+    500, // ROOK
+    900, // QUEEN
+    0    // KING
+};
+
+constexpr Score piece_value(PieceType pt)
+{
+    return PIECE_VALUES[pt];
+}
 
 struct Bitboard
 {

@@ -62,6 +62,8 @@ public:
         return m_hash_history[ply];
     }
 
+    [[nodiscard]] bool is_in_check() const;
+
     [[nodiscard]] bool is_draw() const
     {
         const u16 hmc = state().halfmove_clock;

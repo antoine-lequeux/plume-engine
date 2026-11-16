@@ -70,6 +70,7 @@ target_sources(plume PRIVATE
     src/chess/magic.cpp
     src/chess/zobrist.cpp
     src/chess/movegen.cpp
+    src/search/search.cpp
     src/utils/uci.cpp
 )
 
