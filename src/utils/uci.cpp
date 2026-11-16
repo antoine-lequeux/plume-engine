@@ -9,7 +9,7 @@
 
 namespace
 {
-inline u64 count_nodes(Position& pos, u64 depth)
+inline u64 count_nodes(Position& pos, u8 depth)
 {
     if (depth == 0) return 1;
 
@@ -30,7 +30,7 @@ inline u64 count_nodes(Position& pos, u64 depth)
     return nodes;
 }
 
-inline void launch_perft(Position& pos, u64 max_depth)
+inline void launch_perft(Position& pos, u8 max_depth)
 {
     MoveList list;
     generate_moves(pos, list);
@@ -60,9 +60,9 @@ inline void launch_perft(Position& pos, u64 max_depth)
     std::println("NPS: {}", static_cast<u32>(nps));
 }
 
-inline void launch_enum(Position& pos, u64 max_depth)
+inline void launch_enum(Position& pos, u8 max_depth)
 {
-    for (u64 d = 1; d <= max_depth; d++)
+    for (u8 d = 1; d <= max_depth; d++)
     {
         const auto start = std::chrono::steady_clock::now();
         u64 nodes = count_nodes(pos, d);
@@ -139,11 +139,29 @@ void uci_loop()
         }
         else if (cmd == "go")
         {
+            auto get_depth_safe = [](const std::string& tok) -> u8 {
+                u8 depth = 0;
+                auto [_, ec] = std::from_chars(tok.data(), tok.data() + tok.size(), depth);
+                if (ec == std::errc::invalid_argument)
+                    std::println(stderr, "The argument is not a number");
+                else if (ec == std::errc::result_out_of_range || depth < 1 || depth > 64)
+                    std::println(stderr, "Depth must be between 1 and 64");
+                else
+                    return depth;
+
+                return 0;
+            };
             for (usize i = 1; i < tokens.size(); i++)
                 if (tokens[i] == "perft" && i + 1 < tokens.size())
-                    launch_perft(pos, static_cast<u64>(std::stoi(tokens[++i])));
+                {
+                    u8 depth = get_depth_safe(tokens[++i]);
+                    if (depth > 0) launch_perft(pos, depth);
+                }
                 else if (tokens[i] == "enum" && i + 1 < tokens.size())
-                    launch_enum(pos, static_cast<u64>(std::stoi(tokens[++i])));
+                {
+                    u8 depth = get_depth_safe(tokens[++i]);
+                    if (depth > 0) launch_enum(pos, depth);
+                }
         }
         else if (cmd == "quit")
         {
