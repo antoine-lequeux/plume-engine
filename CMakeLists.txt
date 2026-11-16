@@ -69,6 +69,7 @@ target_sources(plume PRIVATE
     src/chess/position.cpp
     src/chess/magic.cpp
     src/chess/zobrist.cpp
+    src/chess/movegen.cpp
 )
 
 # Allow #embed and #include to resolve relative to project root and src/

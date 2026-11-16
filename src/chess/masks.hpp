@@ -56,6 +56,22 @@ constexpr ColorArray<SquareArray<Bitboard>> build_pawn_attacks()
     return attacks;
 }
 
+constexpr SquareArray<Bitboard> build_rook_empty_attacks()
+{
+    SquareArray<Bitboard> attacks {};
+    for (Square sq : Square::all())
+        attacks[sq] = ray(sq, Direction::N) | ray(sq, Direction::S) | ray(sq, Direction::E) | ray(sq, Direction::W);
+    return attacks;
+}
+
+constexpr SquareArray<Bitboard> build_bishop_empty_attacks()
+{
+    SquareArray<Bitboard> attacks {};
+    for (Square sq : Square::all())
+        attacks[sq] = ray(sq, Direction::NE) | ray(sq, Direction::NW) | ray(sq, Direction::SE) | ray(sq, Direction::SW);
+    return attacks;
+}
+
 constexpr SquareArray<SquareArray<Bitboard>> build_between()
 {
     SquareArray<SquareArray<Bitboard>> table {};
@@ -114,6 +130,8 @@ constexpr SquareArray<CastlingRights> build_castling_masks()
 inline constexpr auto KNIGHT_ATTACKS = build_knight_attacks();
 inline constexpr auto KING_ATTACKS = build_king_attacks();
 inline constexpr auto PAWN_ATTACKS = build_pawn_attacks();
+inline constexpr auto ROOK_EMPTY_ATTACKS = build_rook_empty_attacks();
+inline constexpr auto BISHOP_EMPTY_ATTACKS = build_bishop_empty_attacks();
 inline constexpr auto BETWEEN = build_between();
 inline constexpr auto LINE = build_line();
 inline constexpr auto CASTLING_MASKS = build_castling_masks();
@@ -137,6 +155,16 @@ namespace attacks
 [[nodiscard]] constexpr Bitboard pawn(Square sq, Color color)
 {
     return priv::PAWN_ATTACKS[color][sq];
+}
+
+[[nodiscard]] constexpr Bitboard rook_empty(Square sq)
+{
+    return priv::ROOK_EMPTY_ATTACKS[sq];
+}
+
+[[nodiscard]] constexpr Bitboard bishop_empty(Square sq)
+{
+    return priv::BISHOP_EMPTY_ATTACKS[sq];
 }
 
 [[nodiscard]] inline Bitboard rook(Square sq, Bitboard occ)

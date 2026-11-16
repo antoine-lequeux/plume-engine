@@ -24,6 +24,11 @@ public:
     [[nodiscard]] Bitboard pieces(Color c, PieceType pt) const { return m_type_bb[pt] & m_color_bb[c]; }
     [[nodiscard]] Bitboard occupancy() const { return m_color_bb[Color::WHITE] | m_color_bb[Color::BLACK]; }
 
+    [[nodiscard]] Bitboard diag_sliders(Color c) const { return pieces(c, PieceType::BISHOP) | pieces(c, PieceType::QUEEN); }
+    [[nodiscard]] Bitboard ortho_sliders(Color c) const { return pieces(c, PieceType::ROOK) | pieces(c, PieceType::QUEEN); }
+    [[nodiscard]] Bitboard diag_sliders() const { return pieces(PieceType::BISHOP) | pieces(PieceType::QUEEN); }
+    [[nodiscard]] Bitboard ortho_sliders() const { return pieces(PieceType::ROOK) | pieces(PieceType::QUEEN); }
+
     [[nodiscard]] Piece piece_at(Square sq) const { return m_board[sq]; }
     [[nodiscard]] PieceType piece_type_at(Square sq) const { return m_board[sq].piece_type(); }
     [[nodiscard]] Color color_at(Square sq) const { return m_board[sq].color(); }

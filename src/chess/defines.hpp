@@ -664,7 +664,7 @@ struct Bitboard
 
     [[nodiscard]] constexpr auto operator<=>(const Bitboard&) const = default;
 
-    // Iteration over set squares: for (Square sq : bb)
+    // Iteration over squares represented by the active bits
     struct Iterator
     {
         using iterator_concept = std::forward_iterator_tag;
