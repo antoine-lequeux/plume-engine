@@ -2,7 +2,9 @@
 
 #include "chess/defines.hpp"
 #include "chess/movegen.hpp"
+#include "chess/position.hpp"
 #include "eval/hce.hpp"
+#include "movepicker.hpp"
 
 #include <algorithm>
 #include <cstdlib>
@@ -90,16 +92,19 @@ Score quiescence(Position& pos, Ply ply, Score alpha, Score beta, SearchState& s
 
     if (list.empty())
     {
-        if (in_check) return -MATE_VALUE + ply;
+        if (in_check) return static_cast<Score>(-MATE_VALUE + ply);
         return best_score;
     }
 
-    for (Move m : list)
+    MovePicker picker(pos, list, in_check ? PickerMode::Normal : PickerMode::Quiescence);
+
+    for (Move m = picker.next(); m.is_valid(); m = picker.next())
     {
         pos.make_move(m);
         state.nodes++;
 
-        const Score score = -quiescence(pos, ply + 1, -beta, -alpha, state);
+        const Score score =
+            static_cast<Score>(-quiescence(pos, ply + 1, static_cast<Score>(-beta), static_cast<Score>(-alpha), state));
 
         pos.unmake_move(m);
 
@@ -134,18 +139,21 @@ Score negamax(Position& pos, i32 depth, Ply ply, Score alpha, Score beta, Search
 
     if (list.empty())
     {
-        if (pos.is_in_check()) return -MATE_VALUE + ply;
+        if (pos.is_in_check()) return static_cast<Score>(-MATE_VALUE + ply);
         return 0;
     }
 
+    MovePicker picker(pos, list, PickerMode::Normal);
+
     Score best_score = -INF;
 
-    for (Move m : list)
+    for (Move m = picker.next(); m.is_valid(); m = picker.next())
     {
         pos.make_move(m);
         state.nodes++;
 
-        const Score score = -negamax(pos, depth - 1, ply + 1, -beta, -alpha, state);
+        const Score score =
+            static_cast<Score>(-negamax(pos, depth - 1, ply + 1, static_cast<Score>(-beta), static_cast<Score>(-alpha), state));
 
         pos.unmake_move(m);
 
@@ -174,29 +182,20 @@ RootResult search_root(Position& pos, i32 depth, Score alpha, Score beta, Move p
     generate_legal_moves(pos, list, GenType::All);
     if (list.empty()) return RootResult {-INF, Move::NONE, false};
 
-    if (prev_best.is_valid())
-    {
-        for (usize i = 0; i < list.size(); ++i)
-        {
-            if (list[i] == prev_best)
-            {
-                std::swap(list[0], list[i]);
-                break;
-            }
-        }
-    }
+    MovePicker picker(pos, list, PickerMode::Normal, prev_best);
 
     Score best_score = -INF;
     Move best_move = Move::NONE;
     usize moves_played = 0;
 
-    for (Move m : list)
+    for (Move m = picker.next(); m.is_valid(); m = picker.next())
     {
         pos.make_move(m);
         state.nodes++;
         moves_played++;
 
-        const Score score = -negamax(pos, depth - 1, 1, -beta, -alpha, state);
+        const Score score =
+            static_cast<Score>(-negamax(pos, depth - 1, 1, static_cast<Score>(-beta), static_cast<Score>(-alpha), state));
 
         pos.unmake_move(m);
 

@@ -26,6 +26,8 @@ template <Color Side>
 [[nodiscard]] Bitboard diag_slider_attackers_to(const Position& pos, Square sq, Bitboard occ);
 [[nodiscard]] Bitboard ortho_slider_attackers_to(const Position& pos, Square sq, Bitboard occ);
 
+[[nodiscard]] PieceType least_valuable_attacker(const Position& pos, Bitboard attackers, Bitboard& from_bb);
+
 // - Move generation and filtering -
 
 template <Color Us, GenType GT = GenType::All>

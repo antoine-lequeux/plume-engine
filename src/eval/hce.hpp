@@ -6,8 +6,8 @@
 namespace
 {
 
-constexpr PieceTypeArray<i32> PIECE_PHASE_WEIGHTS {0, 1, 1, 2, 4, 0};
-constexpr i32 TOTAL_PHASE = 24;
+constexpr PieceTypeArray<Score> PIECE_PHASE_WEIGHTS {0, 1, 1, 2, 4, 0};
+constexpr Score TOTAL_PHASE = 24;
 
 // PESTO tables, with rank 1 on top and rank 8 at the bottom:
 
@@ -168,20 +168,25 @@ constexpr PieceTypeArray<SquareArray<Score>> EG_PSTS {PAWN_EG_PST, KNIGHT_EG_PST
 namespace hce
 {
 
-[[nodiscard]] inline i32 evaluate(const Position& pos)
+[[nodiscard]] constexpr Score quiet_score(Color us, PieceType pt, Square from, Square to)
+{
+    return MG_PSTS[pt][to.relative_to(us)] - MG_PSTS[pt][from.relative_to(us)];
+}
+
+[[nodiscard]] inline Score evaluate(const Position& pos)
 {
     Score mg = 0, eg = 0;
 
-    i32 phase = 0;
-    phase += static_cast<i32>(pos.pieces(PieceType::KNIGHT).popcount()) * PIECE_PHASE_WEIGHTS[PieceType::KNIGHT];
-    phase += static_cast<i32>(pos.pieces(PieceType::BISHOP).popcount()) * PIECE_PHASE_WEIGHTS[PieceType::BISHOP];
-    phase += static_cast<i32>(pos.pieces(PieceType::ROOK).popcount()) * PIECE_PHASE_WEIGHTS[PieceType::ROOK];
-    phase += static_cast<i32>(pos.pieces(PieceType::QUEEN).popcount()) * PIECE_PHASE_WEIGHTS[PieceType::QUEEN];
+    Score phase = 0;
+    phase += static_cast<Score>(pos.pieces(PieceType::KNIGHT).popcount()) * PIECE_PHASE_WEIGHTS[PieceType::KNIGHT];
+    phase += static_cast<Score>(pos.pieces(PieceType::BISHOP).popcount()) * PIECE_PHASE_WEIGHTS[PieceType::BISHOP];
+    phase += static_cast<Score>(pos.pieces(PieceType::ROOK).popcount()) * PIECE_PHASE_WEIGHTS[PieceType::ROOK];
+    phase += static_cast<Score>(pos.pieces(PieceType::QUEEN).popcount()) * PIECE_PHASE_WEIGHTS[PieceType::QUEEN];
     phase = std::min(phase, TOTAL_PHASE);
 
     for (Color c : Color::all())
     {
-        const Score mult = c == pos.side_to_move() ? 1 : -1;
+        const i32 mult = c == pos.side_to_move() ? 1 : -1;
         for (PieceType pt : PieceType::all())
         {
             for (Square sq : pos.pieces(c, pt))
@@ -189,8 +194,8 @@ namespace hce
                 const Square rel_sq = sq.relative_to(c);
                 mg += MG_PSTS[pt][rel_sq] * mult;
                 eg += EG_PSTS[pt][rel_sq] * mult;
-                mg += piece_value(pt) * mult;
-                eg += piece_value(pt) * mult;
+                mg += PIECE_VALUES[pt] * mult;
+                eg += PIECE_VALUES[pt] * mult;
             }
         }
     }

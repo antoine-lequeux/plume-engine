@@ -46,6 +46,8 @@ public:
         return m_root_fullmove + (m_game_ply + offset) / 2;
     }
 
+    [[nodiscard]] bool see_ge(Move mv, i32 threshold) const;
+
     [[nodiscard]] const StateInfo& state() const
     {
         __ASSERT__(m_game_ply < 512);

@@ -336,6 +336,21 @@ Bitboard attackers_to(const Position& pos, Square sq, Bitboard occ)
            slider_attackers_to(pos, sq, occ);
 }
 
+PieceType least_valuable_attacker(const Position& pos, Bitboard attackers, Bitboard& from_bb)
+{
+    for (PieceType pt : PieceType::all())
+    {
+        const Bitboard candidates = attackers & pos.pieces(pt);
+        if (candidates)
+        {
+            from_bb = candidates.lsb_bb();
+            return pt;
+        }
+    }
+    from_bb = Bitboard::EMPTY;
+    return PieceType::NONE;
+}
+
 template <Color Us, GenType GT>
 void generate_moves(const Position& pos, MoveList& list)
 {

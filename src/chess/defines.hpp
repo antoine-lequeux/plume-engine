@@ -25,7 +25,7 @@ using usize = std::size_t;
 using f32 = float;
 using f64 = double;
 
-using Score = i32;
+using Score = i16;
 using Ply = i32;
 
 #if defined(NDEBUG)
@@ -621,11 +621,6 @@ constexpr PieceTypeArray<Score> PIECE_VALUES {
     900, // QUEEN
     0    // KING
 };
-
-constexpr Score piece_value(PieceType pt)
-{
-    return PIECE_VALUES[pt];
-}
 
 struct Bitboard
 {

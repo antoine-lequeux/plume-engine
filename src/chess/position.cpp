@@ -1,6 +1,7 @@
 #include "position.hpp"
 #include "defines.hpp"
 #include "masks.hpp"
+#include "movegen.hpp"
 #include "zobrist.hpp"
 
 #include <print>
@@ -77,6 +78,78 @@ Position& Position::operator=(const Position& other) noexcept
         std::copy_n(other.m_hash_history.begin(), count, m_hash_history.begin());
     }
     return *this;
+}
+
+constexpr PieceTypeArray<Score> SEE_VALUES {
+    100,  // PAWN
+    375,  // KNIGHT
+    400,  // BISHOP
+    650,  // ROOK
+    1220, // QUEEN
+    0     // KING
+};
+
+bool Position::see_ge(Move mv, i32 threshold) const
+{
+    if (mv.is_castle()) return threshold <= 0;
+
+    const Square from = mv.from();
+    const Square to = mv.to();
+    const Color side = m_side_to_move;
+
+    PieceType attacker_type = piece_type_at(from);
+    i32 captured_value =
+        mv.is_en_passant() ? SEE_VALUES[PieceType::PAWN] : (is_occupied_at(to) ? SEE_VALUES[piece_type_at(to)] : 0);
+
+    if (mv.is_promotion())
+    {
+        const PieceType promo_type = mv.promotion_type();
+        captured_value += SEE_VALUES[promo_type] - SEE_VALUES[PieceType::PAWN];
+        attacker_type = promo_type;
+    }
+
+    i32 balance = captured_value - threshold;
+    if (balance < 0) return false;
+
+    balance -= SEE_VALUES[attacker_type];
+    if (balance >= 0) return true;
+
+    Bitboard occ = occupancy() ^ from;
+    if (mv.is_en_passant()) occ ^= to - pawn_push(side);
+
+    if (!is_square_attacked(*this, to, !side, occ)) return true;
+
+    Bitboard attackers = attackers_to(*this, to, occ);
+    Color next_stm = !side;
+
+    while (true)
+    {
+        attackers &= occ;
+        const Bitboard stm_attackers = attackers & pieces(next_stm);
+        if (!stm_attackers) break;
+
+        Bitboard from_bb = Bitboard::EMPTY;
+        const PieceType pt = least_valuable_attacker(*this, stm_attackers, from_bb);
+
+        if (pt == PieceType::KING)
+        {
+            if (!(attackers & pieces(!next_stm))) next_stm = !next_stm;
+            break;
+        }
+
+        occ ^= from_bb;
+
+        if (pt == PieceType::PAWN || pt == PieceType::BISHOP || pt == PieceType::QUEEN)
+            attackers |= diag_slider_attackers_to(*this, to, occ);
+        if (pt == PieceType::ROOK || pt == PieceType::QUEEN) attackers |= ortho_slider_attackers_to(*this, to, occ);
+
+        next_stm = !next_stm;
+        balance = -balance - 1 - SEE_VALUES[pt];
+
+        if (balance >= 0) break;
+    }
+
+    return next_stm != side;
 }
 
 bool Position::is_in_check() const
