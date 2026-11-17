@@ -186,7 +186,7 @@ namespace hce
 
     for (Color c : Color::all())
     {
-        const i32 mult = c == pos.side_to_move() ? 1 : -1;
+        const Score mult = c == pos.side_to_move() ? 1 : -1;
         for (PieceType pt : PieceType::all())
         {
             for (Square sq : pos.pieces(c, pt))

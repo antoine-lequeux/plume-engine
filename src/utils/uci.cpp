@@ -206,40 +206,52 @@ void uci_loop()
                 }
                 else if (tok == "depth" && i + 1 < tokens.size())
                 {
-                    if (auto res = get_integer_safe(tokens[++i], i32 {1}, i32 {64})) max_depth = *res;
-                    else skip_search = true;
+                    if (auto res = get_integer_safe(tokens[++i], i32 {1}, i32 {64}))
+                        max_depth = *res;
+                    else
+                        skip_search = true;
                 }
                 else if (tok == "nodes" && i + 1 < tokens.size())
                 {
-                    if (auto res = get_integer_safe(tokens[++i], u64 {1}, std::numeric_limits<u64>::max())) max_nodes = *res;
-                    else skip_search = true;
+                    if (auto res = get_integer_safe(tokens[++i], u64 {1}, std::numeric_limits<u64>::max()))
+                        max_nodes = *res;
+                    else
+                        skip_search = true;
                 }
                 else if (tok == "wtime" && i + 1 < tokens.size())
                 {
                     if (auto res = get_integer_safe(tokens[++i], i64 {-1'000'000}, std::numeric_limits<i64>::max()))
                         wtime = std::max<i64>(0, *res);
-                    else skip_search = true;
+                    else
+                        skip_search = true;
                 }
                 else if (tok == "btime" && i + 1 < tokens.size())
                 {
                     if (auto res = get_integer_safe(tokens[++i], i64 {-1'000'000}, std::numeric_limits<i64>::max()))
                         btime = std::max<i64>(0, *res);
-                    else skip_search = true;
+                    else
+                        skip_search = true;
                 }
                 else if (tok == "winc" && i + 1 < tokens.size())
                 {
-                    if (auto res = get_integer_safe(tokens[++i], u64 {0}, std::numeric_limits<u64>::max())) winc = *res;
-                    else skip_search = true;
+                    if (auto res = get_integer_safe(tokens[++i], u64 {0}, std::numeric_limits<u64>::max()))
+                        winc = *res;
+                    else
+                        skip_search = true;
                 }
                 else if (tok == "binc" && i + 1 < tokens.size())
                 {
-                    if (auto res = get_integer_safe(tokens[++i], u64 {0}, std::numeric_limits<u64>::max())) binc = *res;
-                    else skip_search = true;
+                    if (auto res = get_integer_safe(tokens[++i], u64 {0}, std::numeric_limits<u64>::max()))
+                        binc = *res;
+                    else
+                        skip_search = true;
                 }
                 else if (tok == "movetime" && i + 1 < tokens.size())
                 {
-                    if (auto res = get_integer_safe(tokens[++i], u64 {1}, std::numeric_limits<u64>::max())) move_time_ms = *res;
-                    else skip_search = true;
+                    if (auto res = get_integer_safe(tokens[++i], u64 {1}, std::numeric_limits<u64>::max()))
+                        move_time_ms = *res;
+                    else
+                        skip_search = true;
                 }
             }
 
