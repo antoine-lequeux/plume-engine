@@ -5,6 +5,7 @@
 #include "chess/position.hpp"
 #include "eval/hce.hpp"
 #include "movepicker.hpp"
+#include "tt.hpp"
 
 #include <algorithm>
 #include <cstdlib>
@@ -44,10 +45,16 @@ void print_search_info(Position& pos, i32 depth, Score score, const SearchState&
         score_str = std::format("cp {}", score);
     }
 
-    std::print("info depth {} score {} nodes {} nps {} time {} pv", depth, score_str, state.nodes, nps, elapsed);
+    std::print(
+        "info depth {} score {} nodes {} nps {} time {} hashfull {} pv", depth, score_str, state.nodes, nps, elapsed,
+        state.tt->get_hashfull()
+    );
 
+    std::array<Move, MAX_PLY> played {};
     usize pv_applied = 0;
-    const usize pv_len = static_cast<usize>(std::clamp(state.pv_length[0], 0, MAX_PLY));
+    bool reached_draw = false;
+    const usize pv_len = std::clamp<usize>(static_cast<usize>(state.pv_length[0]), 0, MAX_PLY);
+
     for (usize i = 0; i < pv_len; ++i)
     {
         const Move m = state.pv_table[0][i];
@@ -55,15 +62,31 @@ void print_search_info(Position& pos, i32 depth, Score score, const SearchState&
 
         std::print(" {}", m);
         pos.make_move(m);
-        pv_applied += 1;
+        played[pv_applied++] = m;
+        if (pos.is_draw())
+        {
+            reached_draw = true;
+            break;
+        }
+    }
+
+    // Extend PV through the TT if an exact TT cutoff shortened pv_table[0]
+    const usize max_pv_len = static_cast<usize>(std::clamp(depth, 1, static_cast<i32>(MAX_PLY)));
+    while (!reached_draw && pv_applied < max_pv_len && pos.game_ply() < 511)
+    {
+        TTEntry tt_entry;
+        if (!state.tt->probe(pos.hash(), pv_applied, tt_entry)) break;
+
+        const Move m = tt_entry.move;
+        if (!m.is_valid() || !is_valid_and_legal(pos, m)) break;
+
+        std::print(" {}", m);
+        pos.make_move(m);
+        played[pv_applied++] = m;
         if (pos.is_draw()) break;
     }
 
-    while (pv_applied > 0)
-    {
-        pv_applied -= 1;
-        pos.unmake_move(state.pv_table[0][pv_applied]);
-    }
+    while (pv_applied > 0) pos.unmake_move(played[--pv_applied]);
 
     std::println("");
 }
@@ -74,59 +97,89 @@ Score quiescence(Position& pos, Ply ply, Score alpha, Score beta, SearchState& s
     if (pos.is_draw()) return 0;
     if (ply >= MAX_PLY) return hce::evaluate(pos);
 
-    const bool in_check = pos.is_in_check();
+    const Score orig_alpha = alpha;
+    const u64 key = pos.hash();
 
+    TTEntry entry;
+    const bool tt_hit = state.tt->probe(key, ply, entry);
+    Move tt_move = Move::NONE;
+    Score static_eval = NO_EVAL;
+
+    if (tt_hit)
+    {
+        tt_move = entry.move;
+        static_eval = entry.static_eval;
+
+        const Bound b = entry.bound();
+        if (b == Bound::EXACT) return entry.score;
+        if (b == Bound::LOWER && entry.score >= beta) return entry.score;
+        if (b == Bound::UPPER && entry.score <= alpha) return entry.score;
+    }
+
+    const bool in_check = pos.is_in_check();
     Score best_score = -INF;
 
     if (!in_check)
     {
-        const Score stand_pat = hce::evaluate(pos);
-        if (stand_pat >= beta) return stand_pat;
+        if (static_eval == NO_EVAL) static_eval = hce::evaluate(pos);
 
-        best_score = stand_pat;
-        if (stand_pat > alpha) alpha = stand_pat;
+        if (static_eval >= beta)
+        {
+            if (!tt_hit) state.tt->store(key, 0, ply, static_eval, Bound::LOWER, Move::NONE, static_eval);
+            return static_eval;
+        }
+
+        best_score = static_eval;
+        if (static_eval > alpha) alpha = static_eval;
     }
 
     MoveList list;
     generate_legal_moves(pos, list, in_check ? GenType::All : GenType::Captures);
 
-    if (list.empty())
+    if (list.empty() && in_check) return static_cast<Score>(ply - MATE_VALUE);
+
+    Move best_move = Move::NONE;
+
+    if (!list.empty())
     {
-        if (in_check) return static_cast<Score>(-MATE_VALUE + ply);
-        return best_score;
-    }
+        MovePicker picker(pos, list, in_check ? PickerMode::Normal : PickerMode::Quiescence, tt_move);
 
-    MovePicker picker(pos, list, in_check ? PickerMode::Normal : PickerMode::Quiescence);
-
-    for (Move m = picker.next(); m.is_valid(); m = picker.next())
-    {
-        pos.make_move(m);
-        state.nodes++;
-
-        const Score score =
-            static_cast<Score>(-quiescence(pos, ply + 1, static_cast<Score>(-beta), static_cast<Score>(-alpha), state));
-
-        pos.unmake_move(m);
-
-        if (state.should_stop()) return 0;
-
-        if (score > best_score)
+        for (Move m = picker.next(); m.is_valid(); m = picker.next())
         {
-            best_score = score;
-            if (score > alpha)
+            pos.make_move(m);
+            state.tt->prefetch(pos.hash());
+            state.nodes++;
+
+            const Score score =
+                static_cast<Score>(-quiescence(pos, ply + 1, static_cast<Score>(-beta), static_cast<Score>(-alpha), state));
+
+            pos.unmake_move(m);
+
+            if (state.should_stop()) return 0;
+
+            if (score > best_score)
             {
-                alpha = score;
-                if (alpha >= beta) break;
+                best_score = score;
+                if (score > alpha)
+                {
+                    best_move = m;
+                    alpha = score;
+                    if (alpha >= beta) break;
+                }
             }
         }
     }
+
+    const Bound bound = (best_score >= beta) ? Bound::LOWER : (best_score > orig_alpha) ? Bound::EXACT : Bound::UPPER;
+    const Move store_move = (bound == Bound::UPPER) ? Move::NONE : best_move;
+    state.tt->store(key, 0, ply, best_score, bound, store_move, static_eval);
 
     return best_score;
 }
 
 Score negamax(Position& pos, i32 depth, Ply ply, Score alpha, Score beta, SearchState& state)
 {
-    if (state.should_stop() || state.nodes >= state.max_nodes) return 0;
+    if (state.should_stop()) return 0;
 
     state.clear_pv(ply);
 
@@ -134,22 +187,45 @@ Score negamax(Position& pos, i32 depth, Ply ply, Score alpha, Score beta, Search
     if (ply >= MAX_PLY) return hce::evaluate(pos);
     if (depth <= 0) return quiescence(pos, ply, alpha, beta, state);
 
+    const Score orig_alpha = alpha;
+    const u64 key = pos.hash();
+
+    TTEntry entry;
+    Move tt_move = Move::NONE;
+    Score static_eval = NO_EVAL;
+
+    if (state.tt->probe(key, ply, entry))
+    {
+        tt_move = entry.move;
+        static_eval = entry.static_eval;
+
+        if (entry.depth >= depth)
+        {
+            const Bound b = entry.bound();
+            if (b == Bound::EXACT) return entry.score;
+            if (b == Bound::LOWER && entry.score >= beta) return entry.score;
+            if (b == Bound::UPPER && entry.score <= alpha) return entry.score;
+        }
+    }
+
     MoveList list;
     generate_legal_moves(pos, list, GenType::All);
 
     if (list.empty())
     {
-        if (pos.is_in_check()) return static_cast<Score>(-MATE_VALUE + ply);
+        if (pos.is_in_check()) return static_cast<Score>(ply - MATE_VALUE);
         return 0;
     }
 
-    MovePicker picker(pos, list, PickerMode::Normal);
+    MovePicker picker(pos, list, PickerMode::Normal, tt_move);
 
     Score best_score = -INF;
+    Move best_move = Move::NONE;
 
     for (Move m = picker.next(); m.is_valid(); m = picker.next())
     {
         pos.make_move(m);
+        state.tt->prefetch(pos.hash());
         state.nodes++;
 
         const Score score =
@@ -164,12 +240,17 @@ Score negamax(Position& pos, i32 depth, Ply ply, Score alpha, Score beta, Search
             best_score = score;
             if (score > alpha)
             {
+                best_move = m;
                 alpha = score;
                 state.update_pv(ply, m);
                 if (alpha >= beta) break;
             }
         }
     }
+
+    const Bound bound = (best_score >= beta) ? Bound::LOWER : (best_score > orig_alpha) ? Bound::EXACT : Bound::UPPER;
+    const Move store_move = (bound == Bound::UPPER) ? Move::NONE : best_move;
+    state.tt->store(key, depth, ply, best_score, bound, store_move, static_eval);
 
     return best_score;
 }
@@ -178,11 +259,26 @@ RootResult search_root(Position& pos, i32 depth, Score alpha, Score beta, Move p
 {
     state.clear_pv(0);
 
+    const Score orig_alpha = alpha;
+    const u64 key = pos.hash();
+    Move tt_move = prev_best;
+    Score root_static_eval = NO_EVAL;
+
+    const bool in_check = pos.is_in_check();
+
+    TTEntry entry;
+    if (state.tt->probe(key, 0, entry))
+    {
+        root_static_eval = entry.static_eval;
+        if (tt_move.is_none()) tt_move = entry.move;
+    }
+    if (!in_check && root_static_eval == NO_EVAL) root_static_eval = hce::evaluate(pos);
+
     MoveList list;
     generate_legal_moves(pos, list, GenType::All);
     if (list.empty()) return RootResult {-INF, Move::NONE, false};
 
-    MovePicker picker(pos, list, PickerMode::Normal, prev_best);
+    MovePicker picker(pos, list, PickerMode::Normal, tt_move);
 
     Score best_score = -INF;
     Move best_move = Move::NONE;
@@ -191,6 +287,7 @@ RootResult search_root(Position& pos, i32 depth, Score alpha, Score beta, Move p
     for (Move m = picker.next(); m.is_valid(); m = picker.next())
     {
         pos.make_move(m);
+        state.tt->prefetch(pos.hash());
         state.nodes++;
         moves_played++;
 
@@ -199,7 +296,7 @@ RootResult search_root(Position& pos, i32 depth, Score alpha, Score beta, Move p
 
         pos.unmake_move(m);
 
-        if (state.should_stop() || state.nodes >= state.max_nodes) return RootResult {best_score, best_move, false};
+        if (state.should_stop()) return RootResult {best_score, best_move, false};
 
         if (score > best_score)
         {
@@ -213,6 +310,13 @@ RootResult search_root(Position& pos, i32 depth, Score alpha, Score beta, Move p
                 if (alpha >= beta) break;
             }
         }
+    }
+
+    if (moves_played > 0)
+    {
+        const Bound bound = (best_score >= beta) ? Bound::LOWER : (best_score > orig_alpha) ? Bound::EXACT : Bound::UPPER;
+        const Move store_move = (bound == Bound::UPPER) ? Move::NONE : best_move;
+        state.tt->store(key, depth, 0, best_score, bound, store_move, root_static_eval);
     }
 
     return RootResult {best_score, best_move, moves_played > 0};
@@ -231,6 +335,7 @@ void launch_search(
     state->max_nodes = max_nodes;
     state->check_mask = (hard_limit_ms < 500) ? 511 : 1023;
     state->reset();
+    state->tt->clear();
 
     MoveList root_moves;
     generate_legal_moves(pos, root_moves, GenType::All);

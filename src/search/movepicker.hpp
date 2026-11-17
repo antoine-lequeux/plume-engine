@@ -35,7 +35,8 @@ public:
             {
                 const Move m = list[i];
                 if (!pos.see_ge(m, 0)) continue;
-                m_keys[n++] = make_key(m, score_quiescence(pos, m));
+                const Score s = (m == priority_move) ? BEST_MOVE_SCORE : score_quiescence(pos, m);
+                m_keys[n++] = make_key(m, s);
             }
             m_size = n;
         }
@@ -79,12 +80,11 @@ private:
 
     [[nodiscard]] static Score mvv_lva(const Position& pos, Move mv)
     {
-        constexpr PieceTypeArray<Score> ATTACKER_VALUES {100, 310, 320, 500, 900, 1000};
         if (mv.is_en_passant()) return 905;
 
         const PieceType victim = pos.piece_type_at(mv.to());
         const PieceType attacker = pos.piece_type_at(mv.from());
-        return static_cast<Score>(PIECE_VALUES[victim] * 10 - ATTACKER_VALUES[attacker]);
+        return static_cast<Score>(PIECE_VALUES[victim] * 10 - PIECE_VALUES[attacker]);
     }
 
     [[nodiscard]] static Score tactical_score(const Position& pos, Move mv)

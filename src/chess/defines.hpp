@@ -26,7 +26,13 @@ using f32 = float;
 using f64 = double;
 
 using Score = i16;
-using Ply = i32;
+using Ply = usize;
+
+constexpr Score INF = 12000;
+constexpr Score MATE_VALUE = 11000;
+constexpr Score MATE_THRESHOLD = MATE_VALUE - 1000;
+constexpr Score NO_EVAL = -INF;
+constexpr Ply MAX_PLY = 128;
 
 #if defined(NDEBUG)
     #define __ASSERT__(condition) [[assume(condition)]]
