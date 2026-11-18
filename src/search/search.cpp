@@ -16,6 +16,18 @@
 namespace
 {
 
+// RFP
+constexpr i32 RFP_MAX_DEPTH = 6;
+constexpr Score RFP_MARGIN_PER_DEPTH = 80;
+
+// NMP
+constexpr i32 NMP_MIN_DEPTH = 3;
+constexpr i32 NMP_BASE_REDUCTION = 3;
+constexpr i32 NMP_DEPTH_DIVISOR = 3;
+constexpr i32 NMP_EVAL_DIVISOR = 200;
+constexpr i32 NMP_MAX_EVAL_REDUCTION = 3;
+constexpr i32 NMP_VERIFICATION_MIN_DEPTH = 12;
+
 struct RootResult
 {
     Score score = -INF;
@@ -23,7 +35,7 @@ struct RootResult
     bool completed = false;
 };
 
-[[nodiscard]] constexpr Score neg(Score s)
+[[nodiscard]] constexpr Score neg(i32 s)
 {
     return static_cast<Score>(-s);
 }
@@ -186,7 +198,7 @@ Score quiescence(Position& pos, Ply ply, Score alpha, Score beta, SearchState& s
 }
 
 template <bool PvNode>
-Score negamax(Position& pos, i32 depth, Ply ply, Score alpha, Score beta, SearchState& state)
+Score negamax(Position& pos, i32 depth, Ply ply, Score alpha, Score beta, bool allow_null, SearchState& state)
 {
     if constexpr (!PvNode) __ASSERT__(beta == alpha + 1);
 
@@ -202,10 +214,11 @@ Score negamax(Position& pos, i32 depth, Ply ply, Score alpha, Score beta, Search
     const u64 key = pos.hash();
 
     TTEntry entry;
+    const bool tt_hit = state.tt->probe(key, ply, entry);
     Move tt_move = Move::NONE;
     Score static_eval = NO_EVAL;
 
-    if (state.tt->probe(key, ply, entry))
+    if (tt_hit)
     {
         tt_move = entry.move;
         static_eval = entry.static_eval;
@@ -222,12 +235,68 @@ Score negamax(Position& pos, i32 depth, Ply ply, Score alpha, Score beta, Search
         }
     }
 
+    const bool in_check = pos.is_in_check();
+
+    if constexpr (!PvNode)
+    {
+        if (!in_check)
+        {
+            if (static_eval == NO_EVAL) static_eval = hce::evaluate(pos);
+
+            Score eval = static_eval;
+            if (tt_hit)
+            {
+                const Bound b = entry.bound();
+                if (b == Bound::EXACT || (b == Bound::LOWER && entry.score > eval) || (b == Bound::UPPER && entry.score < eval))
+                    eval = entry.score;
+            }
+
+            // Reverse futility pruning (RFP)
+            if (depth <= RFP_MAX_DEPTH && std::abs(beta) < MATE_THRESHOLD && eval < MATE_THRESHOLD)
+            {
+                const i32 margin = static_cast<i32>(RFP_MARGIN_PER_DEPTH) * depth;
+                if (eval - margin >= beta) return static_cast<Score>(eval - margin);
+            }
+
+            // Null move pruning (NMP)
+            if (allow_null && depth >= NMP_MIN_DEPTH && eval >= beta && std::abs(beta) < MATE_THRESHOLD &&
+                pos.has_non_pawn_material(pos.side_to_move()))
+            {
+                const i32 eval_reduction = std::min((eval - beta) / NMP_EVAL_DIVISOR, NMP_MAX_EVAL_REDUCTION);
+                const i32 r = NMP_BASE_REDUCTION + depth / NMP_DEPTH_DIVISOR + eval_reduction;
+                const i32 null_depth = std::max(0, depth - r);
+
+                pos.make_null_move();
+                state.tt->prefetch(pos.hash());
+                state.nodes++;
+
+                const Score null_score = neg(negamax<false>(pos, null_depth, ply + 1, neg(beta), neg(beta - 1), false, state));
+
+                pos.unmake_null_move();
+
+                if (state.should_stop()) return 0;
+
+                if (null_score >= beta)
+                {
+                    const Score clamped_score = (null_score >= MATE_THRESHOLD) ? beta : null_score;
+
+                    if (depth < NMP_VERIFICATION_MIN_DEPTH) return clamped_score;
+
+                    const Score verify_score =
+                        negamax<false>(pos, null_depth, ply, static_cast<Score>(beta - 1), beta, false, state);
+                    if (state.should_stop()) return 0;
+                    if (verify_score >= beta) return clamped_score;
+                }
+            }
+        }
+    }
+
     MoveList list;
     generate_legal_moves(pos, list, GenType::All);
 
     if (list.empty())
     {
-        if (pos.is_in_check()) return static_cast<Score>(ply - MATE_VALUE);
+        if (in_check) return static_cast<Score>(ply - MATE_VALUE);
         return 0;
     }
 
@@ -247,18 +316,18 @@ Score negamax(Position& pos, i32 depth, Ply ply, Score alpha, Score beta, Search
         {
             if (best_score == -INF)
             {
-                score = neg(negamax<true>(pos, depth - 1, ply + 1, neg(beta), neg(alpha), state));
+                score = neg(negamax<true>(pos, depth - 1, ply + 1, neg(beta), neg(alpha), true, state));
             }
             else
             {
-                score = neg(negamax<false>(pos, depth - 1, ply + 1, neg(alpha + 1), neg(alpha), state));
+                score = neg(negamax<false>(pos, depth - 1, ply + 1, neg(alpha + 1), neg(alpha), true, state));
                 if (score > alpha && score < beta)
-                    score = neg(negamax<true>(pos, depth - 1, ply + 1, neg(beta), neg(alpha), state));
+                    score = neg(negamax<true>(pos, depth - 1, ply + 1, neg(beta), neg(alpha), true, state));
             }
         }
         else
         {
-            score = neg(negamax<false>(pos, depth - 1, ply + 1, neg(alpha + 1), neg(alpha), state));
+            score = neg(negamax<false>(pos, depth - 1, ply + 1, neg(alpha + 1), neg(alpha), true, state));
         }
 
         pos.unmake_move(m);
@@ -324,12 +393,12 @@ RootResult search_root(Position& pos, i32 depth, Score alpha, Score beta, Move p
         Score score;
         if (moves_played == 1)
         {
-            score = neg(negamax<true>(pos, depth - 1, 1, neg(beta), neg(alpha), state));
+            score = neg(negamax<true>(pos, depth - 1, 1, neg(beta), neg(alpha), true, state));
         }
         else
         {
-            score = neg(negamax<false>(pos, depth - 1, 1, neg(alpha + 1), neg(alpha), state));
-            if (score > alpha && score < beta) score = neg(negamax<true>(pos, depth - 1, 1, neg(beta), neg(alpha), state));
+            score = neg(negamax<false>(pos, depth - 1, 1, neg(alpha + 1), neg(alpha), true, state));
+            if (score > alpha && score < beta) score = neg(negamax<true>(pos, depth - 1, 1, neg(beta), neg(alpha), true, state));
         }
 
         pos.unmake_move(m);

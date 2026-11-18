@@ -65,6 +65,10 @@ public:
     }
 
     [[nodiscard]] bool is_in_check() const;
+    [[nodiscard]] bool has_non_pawn_material(Color c) const
+    {
+        return static_cast<bool>(pieces(c) & ~(pieces(PieceType::PAWN) | pieces(PieceType::KING)));
+    }
 
     [[nodiscard]] bool is_draw() const
     {
@@ -87,6 +91,8 @@ public:
 
     void make_move(Move m);
     void unmake_move(Move m);
+    void make_null_move();
+    void unmake_null_move();
 
     void display(bool white_perspective = true) const;
 

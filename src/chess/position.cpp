@@ -384,6 +384,36 @@ void Position::unmake_move(Move m)
     }
 }
 
+void Position::make_null_move()
+{
+    __ASSERT__(m_game_ply < 511);
+
+    const StateInfo& prev = m_state_history[m_game_ply];
+    m_game_ply += 1;
+    StateInfo& next = m_state_history[m_game_ply];
+
+    next.castling_rights = prev.castling_rights;
+    next.ep_square = Square::NONE;
+    next.captured_piece = Piece::NONE;
+    next.halfmove_clock = 0;
+    next.last_move = Move::NONE;
+    next.moved_piece = Piece::NONE;
+
+    u64 k = m_hash_history[m_game_ply - 1] ^ zobrist::side_key();
+    if (prev.ep_square != Square::NONE) k ^= zobrist::ep_key(prev.ep_square);
+
+    m_side_to_move = !m_side_to_move;
+    m_hash_history[m_game_ply] = k;
+}
+
+void Position::unmake_null_move()
+{
+    __ASSERT__(m_game_ply > 0);
+
+    m_side_to_move = !m_side_to_move;
+    m_game_ply -= 1;
+}
+
 Position Position::startpos()
 {
     return from_fen("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1").value();
