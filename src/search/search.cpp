@@ -23,6 +23,11 @@ struct RootResult
     bool completed = false;
 };
 
+[[nodiscard]] constexpr Score neg(Score s)
+{
+    return static_cast<Score>(-s);
+}
+
 void print_search_info(Position& pos, i32 depth, Score score, const SearchState& state)
 {
     const u64 now = now_ms();
@@ -91,6 +96,7 @@ void print_search_info(Position& pos, i32 depth, Score score, const SearchState&
     std::println("");
 }
 
+template <bool PvNode>
 Score quiescence(Position& pos, Ply ply, Score alpha, Score beta, SearchState& state)
 {
     if (state.should_stop()) return 0;
@@ -110,10 +116,13 @@ Score quiescence(Position& pos, Ply ply, Score alpha, Score beta, SearchState& s
         tt_move = entry.move;
         static_eval = entry.static_eval;
 
-        const Bound b = entry.bound();
-        if (b == Bound::EXACT) return entry.score;
-        if (b == Bound::LOWER && entry.score >= beta) return entry.score;
-        if (b == Bound::UPPER && entry.score <= alpha) return entry.score;
+        if constexpr (!PvNode)
+        {
+            const Bound b = entry.bound();
+            if (b == Bound::EXACT) return entry.score;
+            if (b == Bound::LOWER && entry.score >= beta) return entry.score;
+            if (b == Bound::UPPER && entry.score <= alpha) return entry.score;
+        }
     }
 
     const bool in_check = pos.is_in_check();
@@ -150,8 +159,7 @@ Score quiescence(Position& pos, Ply ply, Score alpha, Score beta, SearchState& s
             state.tt->prefetch(pos.hash());
             state.nodes++;
 
-            const Score score =
-                static_cast<Score>(-quiescence(pos, ply + 1, static_cast<Score>(-beta), static_cast<Score>(-alpha), state));
+            const Score score = neg(quiescence<PvNode>(pos, ply + 1, neg(beta), neg(alpha), state));
 
             pos.unmake_move(m);
 
@@ -170,22 +178,25 @@ Score quiescence(Position& pos, Ply ply, Score alpha, Score beta, SearchState& s
         }
     }
 
-    const Bound bound = (best_score >= beta) ? Bound::LOWER : (best_score > orig_alpha) ? Bound::EXACT : Bound::UPPER;
+    const Bound bound = (best_score >= beta) ? Bound::LOWER : (PvNode && best_score > orig_alpha) ? Bound::EXACT : Bound::UPPER;
     const Move store_move = (bound == Bound::UPPER) ? Move::NONE : best_move;
     state.tt->store(key, 0, ply, best_score, bound, store_move, static_eval);
 
     return best_score;
 }
 
+template <bool PvNode>
 Score negamax(Position& pos, i32 depth, Ply ply, Score alpha, Score beta, SearchState& state)
 {
+    if constexpr (!PvNode) __ASSERT__(beta == alpha + 1);
+
     if (state.should_stop()) return 0;
 
-    state.clear_pv(ply);
+    if constexpr (PvNode) state.clear_pv(ply);
 
     if (pos.is_draw()) return 0;
     if (ply >= MAX_PLY) return hce::evaluate(pos);
-    if (depth <= 0) return quiescence(pos, ply, alpha, beta, state);
+    if (depth <= 0) return quiescence<PvNode>(pos, ply, alpha, beta, state);
 
     const Score orig_alpha = alpha;
     const u64 key = pos.hash();
@@ -199,12 +210,15 @@ Score negamax(Position& pos, i32 depth, Ply ply, Score alpha, Score beta, Search
         tt_move = entry.move;
         static_eval = entry.static_eval;
 
-        if (entry.depth >= depth)
+        if constexpr (!PvNode)
         {
-            const Bound b = entry.bound();
-            if (b == Bound::EXACT) return entry.score;
-            if (b == Bound::LOWER && entry.score >= beta) return entry.score;
-            if (b == Bound::UPPER && entry.score <= alpha) return entry.score;
+            if (entry.depth >= depth)
+            {
+                const Bound b = entry.bound();
+                if (b == Bound::EXACT) return entry.score;
+                if (b == Bound::LOWER && entry.score >= beta) return entry.score;
+                if (b == Bound::UPPER && entry.score <= alpha) return entry.score;
+            }
         }
     }
 
@@ -228,8 +242,24 @@ Score negamax(Position& pos, i32 depth, Ply ply, Score alpha, Score beta, Search
         state.tt->prefetch(pos.hash());
         state.nodes++;
 
-        const Score score =
-            static_cast<Score>(-negamax(pos, depth - 1, ply + 1, static_cast<Score>(-beta), static_cast<Score>(-alpha), state));
+        Score score;
+        if constexpr (PvNode)
+        {
+            if (best_score == -INF)
+            {
+                score = neg(negamax<true>(pos, depth - 1, ply + 1, neg(beta), neg(alpha), state));
+            }
+            else
+            {
+                score = neg(negamax<false>(pos, depth - 1, ply + 1, neg(alpha + 1), neg(alpha), state));
+                if (score > alpha && score < beta)
+                    score = neg(negamax<true>(pos, depth - 1, ply + 1, neg(beta), neg(alpha), state));
+            }
+        }
+        else
+        {
+            score = neg(negamax<false>(pos, depth - 1, ply + 1, neg(alpha + 1), neg(alpha), state));
+        }
 
         pos.unmake_move(m);
 
@@ -242,13 +272,13 @@ Score negamax(Position& pos, i32 depth, Ply ply, Score alpha, Score beta, Search
             {
                 best_move = m;
                 alpha = score;
-                state.update_pv(ply, m);
+                if constexpr (PvNode) state.update_pv(ply, m);
                 if (alpha >= beta) break;
             }
         }
     }
 
-    const Bound bound = (best_score >= beta) ? Bound::LOWER : (best_score > orig_alpha) ? Bound::EXACT : Bound::UPPER;
+    const Bound bound = (best_score >= beta) ? Bound::LOWER : (PvNode && best_score > orig_alpha) ? Bound::EXACT : Bound::UPPER;
     const Move store_move = (bound == Bound::UPPER) ? Move::NONE : best_move;
     state.tt->store(key, depth, ply, best_score, bound, store_move, static_eval);
 
@@ -291,8 +321,16 @@ RootResult search_root(Position& pos, i32 depth, Score alpha, Score beta, Move p
         state.nodes++;
         moves_played++;
 
-        const Score score =
-            static_cast<Score>(-negamax(pos, depth - 1, 1, static_cast<Score>(-beta), static_cast<Score>(-alpha), state));
+        Score score;
+        if (moves_played == 1)
+        {
+            score = neg(negamax<true>(pos, depth - 1, 1, neg(beta), neg(alpha), state));
+        }
+        else
+        {
+            score = neg(negamax<false>(pos, depth - 1, 1, neg(alpha + 1), neg(alpha), state));
+            if (score > alpha && score < beta) score = neg(negamax<true>(pos, depth - 1, 1, neg(beta), neg(alpha), state));
+        }
 
         pos.unmake_move(m);
 

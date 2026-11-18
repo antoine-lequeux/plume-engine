@@ -625,7 +625,7 @@ constexpr PieceTypeArray<Score> PIECE_VALUES {
     320, // BISHOP
     500, // ROOK
     900, // QUEEN
-    0    // KING
+    1000 // KING
 };
 
 struct Bitboard
