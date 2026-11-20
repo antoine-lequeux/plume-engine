@@ -3,6 +3,7 @@
 #include "chess/movelist.hpp"
 #include "chess/position.hpp"
 #include "eval/hce.hpp"
+#include "history.hpp"
 
 enum class PickerMode : u8
 {
@@ -24,7 +25,10 @@ class MovePicker
 {
 public:
 
-    MovePicker(const Position& pos, const MoveList& list, PickerMode mode, Move priority_move = Move::NONE)
+    MovePicker(
+        const Position& pos, const MoveList& list, PickerMode mode, Move priority_move = Move::NONE,
+        const search::History* history = nullptr, Ply ply = 0
+    )
     {
         const u32 count = static_cast<u32>(list.size());
 
@@ -35,17 +39,34 @@ public:
             {
                 const Move m = list[i];
                 if (!pos.see_ge(m, 0)) continue;
-                const Score s = (m == priority_move) ? BEST_MOVE_SCORE : score_quiescence(pos, m);
+                const Score s = (m == priority_move) ? BEST_MOVE_SCORE : score_quiescence(pos, m, history);
                 m_keys[n++] = make_key(m, s);
             }
             m_size = n;
         }
         else
         {
+            const search::PieceToHistory* cont1 = nullptr;
+            const search::PieceToHistory* cont2 = nullptr;
+
+            if (history)
+            {
+                const Move prev1_move = (pos.game_ply() >= 1) ? pos.state().last_move : Move::NONE;
+                const Piece prev1_piece = (pos.game_ply() >= 1) ? pos.state().moved_piece : Piece::NONE;
+                cont1 = history->get_cont_1(prev1_move, prev1_piece);
+
+                const Move prev2_move = (pos.game_ply() >= 2) ? pos.state_at(pos.game_ply() - 1).last_move : Move::NONE;
+                const Piece prev2_piece = (pos.game_ply() >= 2) ? pos.state_at(pos.game_ply() - 1).moved_piece : Piece::NONE;
+                cont2 = history->get_cont_2(prev2_move, prev2_piece);
+            }
+
+            const Move killer1 = history ? history->killers.primary(ply) : Move::NONE;
+            const Move killer2 = history ? history->killers.secondary(ply) : Move::NONE;
+
             for (u32 i = 0; i < count; ++i)
             {
                 const Move m = list[i];
-                m_keys[i] = make_key(m, score_normal(pos, m, priority_move));
+                m_keys[i] = make_key(m, score_normal(pos, m, priority_move, history, killer1, killer2, cont1, cont2));
             }
             m_size = count;
         }
@@ -75,8 +96,13 @@ public:
 private:
 
     static constexpr Score BEST_MOVE_SCORE = 30000;
-    static constexpr Score GOOD_TACTICAL_BASE = 10000;
+    static constexpr Score GOOD_TACTICAL_BASE = 15000;
+    static constexpr Score KILLER_1_SCORE = 9000;
+    static constexpr Score KILLER_2_SCORE = 8500;
     static constexpr Score BAD_TACTICAL_BASE = -25000;
+    static constexpr Score UNDERPROMO_BASE = -30000;
+    static constexpr i16 CAPTURE_HISTORY_DIVISOR = 16;
+    static constexpr i16 QUIET_HISTORY_DIVISOR = 8;
 
     [[nodiscard]] static Score mvv_lva(const Position& pos, Move mv)
     {
@@ -94,30 +120,73 @@ private:
         {
             const PieceType promo = mv.promotion_type();
             if (promo == PieceType::QUEEN)
-                score += 9000;
+                score = static_cast<Score>(score + 9000);
             else if (promo == PieceType::KNIGHT)
-                score += 3100;
+                score = static_cast<Score>(score + 3100);
             else
-                score -= 5000;
+                score = static_cast<Score>(score - 5000);
         }
         return score;
     }
 
-    [[nodiscard]] static Score score_quiescence(const Position& pos, Move mv) { return tactical_score(pos, mv); }
+    [[nodiscard]] static Score score_quiescence(const Position& pos, Move mv, const search::History* history)
+    {
+        Score score = tactical_score(pos, mv);
+        if (mv.is_capture() && history)
+        {
+            const Piece moved = pos.piece_at(mv.from());
+            const PieceType victim = mv.is_en_passant() ? PieceType::PAWN : pos.piece_type_at(mv.to());
+            score = static_cast<Score>(score + history->capture.get(moved, mv.to(), victim) / CAPTURE_HISTORY_DIVISOR);
+        }
+        return score;
+    }
 
-    [[nodiscard]] static Score score_normal(const Position& pos, Move mv, Move priority_move)
+    [[nodiscard]] static Score score_normal(
+        const Position& pos, Move mv, Move priority_move, const search::History* history, Move killer1, Move killer2,
+        const search::PieceToHistory* cont1, const search::PieceToHistory* cont2
+    )
     {
         if (mv == priority_move) return BEST_MOVE_SCORE;
 
         if (mv.is_tactical())
         {
-            const Score tac = tactical_score(pos, mv);
-            if (mv.is_promotion()) return tac;
-            return pos.see_ge(mv, 0) ? static_cast<Score>(GOOD_TACTICAL_BASE + tac) : static_cast<Score>(BAD_TACTICAL_BASE + tac);
+            Score tac = tactical_score(pos, mv);
+            if (mv.is_capture() && history)
+            {
+                const Piece moved = pos.piece_at(mv.from());
+                const PieceType victim = mv.is_en_passant() ? PieceType::PAWN : pos.piece_type_at(mv.to());
+                tac = static_cast<Score>(tac + history->capture.get(moved, mv.to(), victim) / CAPTURE_HISTORY_DIVISOR);
+            }
+
+            if (mv.is_promotion())
+            {
+                if (mv.promotion_type() == PieceType::QUEEN)
+                    return static_cast<Score>(pos.see_ge(mv, 0) ? GOOD_TACTICAL_BASE + tac : BAD_TACTICAL_BASE + tac);
+                return static_cast<Score>(UNDERPROMO_BASE + tac);
+            }
+
+            return static_cast<Score>(pos.see_ge(mv, 0) ? GOOD_TACTICAL_BASE + tac : BAD_TACTICAL_BASE + tac);
         }
 
+        if (mv == killer1) return KILLER_1_SCORE;
+        if (mv == killer2) return KILLER_2_SCORE;
+
         const Square from = mv.from();
-        return hce::quiet_score(pos.side_to_move(), pos.piece_type_at(from), from, mv.to());
+        const Square to = mv.to();
+        const Color us = pos.side_to_move();
+        const Piece moved = pos.piece_at(from);
+
+        Score history_score = 0;
+        if (history)
+        {
+            i32 sum = history->quiet.get(us, from, to);
+            if (cont1) sum += cont1->get(moved, to);
+            if (cont2) sum += cont2->get(moved, to);
+            history_score = static_cast<Score>(sum / QUIET_HISTORY_DIVISOR);
+        }
+
+        const Score pst = hce::quiet_score(us, moved.piece_type(), from, to);
+        return static_cast<Score>(history_score + pst);
     }
 
     std::array<i32, MAX_MOVES> m_keys;

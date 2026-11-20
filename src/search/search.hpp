@@ -1,6 +1,7 @@
 #pragma once
 
 #include "chess/position.hpp"
+#include "history.hpp"
 #include "tt.hpp"
 
 #include <algorithm>
@@ -25,34 +26,38 @@ struct SearchState
     std::atomic_bool* stop = nullptr;
 
     TranspositionTable* tt = nullptr;
+    search::History history {};
 
     std::array<std::array<Move, MAX_PLY>, MAX_PLY> pv_table {};
     std::array<i32, MAX_PLY> pv_length {};
 
     void update_pv(Ply ply, Move m)
     {
-        if (ply >= MAX_PLY) return;
+        if (ply < 0 || ply >= MAX_PLY) return;
 
-        pv_table[ply][0] = m;
+        const usize u_ply = static_cast<usize>(ply);
+        pv_table[u_ply][0] = m;
 
         const Ply next_ply = ply + 1;
         if (next_ply >= MAX_PLY)
         {
-            pv_length[ply] = 1;
+            pv_length[u_ply] = 1;
             return;
         }
 
-        const i32 child_len = std::clamp(pv_length[next_ply], 0, static_cast<i32>(MAX_PLY - next_ply));
-        std::copy_n(pv_table[next_ply].begin(), child_len, pv_table[ply].begin() + 1);
-        pv_length[ply] = child_len + 1;
+        const usize u_next = static_cast<usize>(next_ply);
+        const i32 child_len = std::clamp(pv_length[u_next], 0, MAX_PLY - next_ply);
+        std::copy_n(pv_table[u_next].begin(), child_len, pv_table[u_ply].begin() + 1);
+        pv_length[u_ply] = child_len + 1;
     }
 
     void clear_pv(Ply ply)
     {
-        if (ply < MAX_PLY)
+        if (ply >= 0 && ply < MAX_PLY)
         {
-            pv_length[ply] = 0;
-            pv_table[ply][0] = Move::NONE;
+            const usize u_ply = static_cast<usize>(ply);
+            pv_length[u_ply] = 0;
+            pv_table[u_ply][0] = Move::NONE;
         }
     }
 
@@ -60,6 +65,7 @@ struct SearchState
     {
         pv_length.fill(0);
         for (auto& row : pv_table) row.fill(Move::NONE);
+        history.clear();
     }
 
     [[nodiscard]] bool should_stop()
@@ -85,6 +91,6 @@ struct SearchState
 };
 
 void launch_search(
-    Position pos, i32 max_depth, u64 hard_time_limit_ms, u64 soft_time_limit_ms, u64 max_nodes, SearchState* state,
+    Position pos, Ply max_depth, u64 hard_time_limit_ms, u64 soft_time_limit_ms, u64 max_nodes, SearchState* state,
     bool silent = false
 );

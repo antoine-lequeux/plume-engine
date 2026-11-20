@@ -17,16 +17,16 @@ namespace
 {
 
 // RFP
-constexpr i32 RFP_MAX_DEPTH = 6;
+constexpr Ply RFP_MAX_DEPTH = 6;
 constexpr Score RFP_MARGIN_PER_DEPTH = 80;
 
 // NMP
-constexpr i32 NMP_MIN_DEPTH = 3;
-constexpr i32 NMP_BASE_REDUCTION = 3;
-constexpr i32 NMP_DEPTH_DIVISOR = 3;
-constexpr i32 NMP_EVAL_DIVISOR = 200;
-constexpr i32 NMP_MAX_EVAL_REDUCTION = 3;
-constexpr i32 NMP_VERIFICATION_MIN_DEPTH = 12;
+constexpr Ply NMP_MIN_DEPTH = 3;
+constexpr Ply NMP_BASE_REDUCTION = 3;
+constexpr Ply NMP_DEPTH_DIVISOR = 3;
+constexpr Score NMP_EVAL_DIVISOR = 200;
+constexpr Ply NMP_MAX_EVAL_REDUCTION = 3;
+constexpr Ply NMP_VERIFICATION_MIN_DEPTH = 12;
 
 struct RootResult
 {
@@ -40,7 +40,7 @@ struct RootResult
     return static_cast<Score>(-s);
 }
 
-void print_search_info(Position& pos, i32 depth, Score score, const SearchState& state)
+void print_search_info(Position& pos, Ply depth, Score score, const SearchState& state)
 {
     const u64 now = now_ms();
     const u64 elapsed = now - state.start_time;
@@ -49,12 +49,12 @@ void print_search_info(Position& pos, i32 depth, Score score, const SearchState&
     std::string score_str;
     if (score > MATE_THRESHOLD)
     {
-        const i32 plies = std::max(1, MATE_VALUE - score);
+        const Ply plies = std::max(1, MATE_VALUE - score);
         score_str = std::format("mate {}", (plies + 1) / 2);
     }
     else if (score < -MATE_THRESHOLD)
     {
-        const i32 plies = std::max(1, score + MATE_VALUE);
+        const Ply plies = std::max(1, score + MATE_VALUE);
         score_str = std::format("mate -{}", (plies + 1) / 2);
     }
     else
@@ -68,18 +68,18 @@ void print_search_info(Position& pos, i32 depth, Score score, const SearchState&
     );
 
     std::array<Move, MAX_PLY> played {};
-    usize pv_applied = 0;
+    Ply pv_applied = 0;
     bool reached_draw = false;
-    const usize pv_len = std::clamp<usize>(static_cast<usize>(state.pv_length[0]), 0, MAX_PLY);
+    const Ply pv_len = std::clamp<Ply>(state.pv_length[0], 0, MAX_PLY);
 
-    for (usize i = 0; i < pv_len; ++i)
+    for (Ply i = 0; i < pv_len; ++i)
     {
-        const Move m = state.pv_table[0][i];
+        const Move m = state.pv_table[0][static_cast<usize>(i)];
         if (pos.game_ply() >= 511 || !m.is_valid() || !is_valid_and_legal(pos, m)) break;
 
         std::print(" {}", m);
         pos.make_move(m);
-        played[pv_applied++] = m;
+        played[static_cast<usize>(pv_applied++)] = m;
         if (pos.is_draw())
         {
             reached_draw = true;
@@ -88,7 +88,7 @@ void print_search_info(Position& pos, i32 depth, Score score, const SearchState&
     }
 
     // Extend PV through the TT if an exact TT cutoff shortened pv_table[0]
-    const usize max_pv_len = static_cast<usize>(std::clamp(depth, 1, static_cast<i32>(MAX_PLY)));
+    const Ply max_pv_len = std::clamp<Ply>(depth, 1, MAX_PLY);
     while (!reached_draw && pv_applied < max_pv_len && pos.game_ply() < 511)
     {
         TTEntry tt_entry;
@@ -99,11 +99,11 @@ void print_search_info(Position& pos, i32 depth, Score score, const SearchState&
 
         std::print(" {}", m);
         pos.make_move(m);
-        played[pv_applied++] = m;
+        played[static_cast<usize>(pv_applied++)] = m;
         if (pos.is_draw()) break;
     }
 
-    while (pv_applied > 0) pos.unmake_move(played[--pv_applied]);
+    while (pv_applied > 0) pos.unmake_move(played[static_cast<usize>(--pv_applied)]);
 
     std::println("");
 }
@@ -163,7 +163,7 @@ Score quiescence(Position& pos, Ply ply, Score alpha, Score beta, SearchState& s
 
     if (!list.empty())
     {
-        MovePicker picker(pos, list, in_check ? PickerMode::Normal : PickerMode::Quiescence, tt_move);
+        MovePicker picker(pos, list, in_check ? PickerMode::Normal : PickerMode::Quiescence, tt_move, &state.history, ply);
 
         for (Move m = picker.next(); m.is_valid(); m = picker.next())
         {
@@ -198,7 +198,7 @@ Score quiescence(Position& pos, Ply ply, Score alpha, Score beta, SearchState& s
 }
 
 template <bool PvNode>
-Score negamax(Position& pos, i32 depth, Ply ply, Score alpha, Score beta, bool allow_null, SearchState& state)
+Score negamax(Position& pos, Ply depth, Ply ply, Score alpha, Score beta, bool allow_null, SearchState& state)
 {
     if constexpr (!PvNode) __ASSERT__(beta == alpha + 1);
 
@@ -254,7 +254,7 @@ Score negamax(Position& pos, i32 depth, Ply ply, Score alpha, Score beta, bool a
             // Reverse futility pruning (RFP)
             if (depth <= RFP_MAX_DEPTH && std::abs(beta) < MATE_THRESHOLD && eval < MATE_THRESHOLD)
             {
-                const i32 margin = static_cast<i32>(RFP_MARGIN_PER_DEPTH) * depth;
+                const Score margin = static_cast<Score>(RFP_MARGIN_PER_DEPTH * depth);
                 if (eval - margin >= beta) return static_cast<Score>(eval - margin);
             }
 
@@ -262,9 +262,9 @@ Score negamax(Position& pos, i32 depth, Ply ply, Score alpha, Score beta, bool a
             if (allow_null && depth >= NMP_MIN_DEPTH && eval >= beta && std::abs(beta) < MATE_THRESHOLD &&
                 pos.has_non_pawn_material(pos.side_to_move()))
             {
-                const i32 eval_reduction = std::min((eval - beta) / NMP_EVAL_DIVISOR, NMP_MAX_EVAL_REDUCTION);
-                const i32 r = NMP_BASE_REDUCTION + depth / NMP_DEPTH_DIVISOR + eval_reduction;
-                const i32 null_depth = std::max(0, depth - r);
+                const Ply eval_reduction = std::min<Ply>((eval - beta) / NMP_EVAL_DIVISOR, NMP_MAX_EVAL_REDUCTION);
+                const Ply r = NMP_BASE_REDUCTION + depth / NMP_DEPTH_DIVISOR + eval_reduction;
+                const Ply null_depth = std::max<Ply>(0, depth - r);
 
                 pos.make_null_move();
                 state.tt->prefetch(pos.hash());
@@ -300,10 +300,18 @@ Score negamax(Position& pos, i32 depth, Ply ply, Score alpha, Score beta, bool a
         return 0;
     }
 
-    MovePicker picker(pos, list, PickerMode::Normal, tt_move);
+    if (ply + 1 < MAX_PLY) state.history.killers.clear_ply(ply + 1);
+
+    MovePicker picker(pos, list, PickerMode::Normal, tt_move, &state.history, ply);
 
     Score best_score = -INF;
     Move best_move = Move::NONE;
+
+    std::array<Move, MAX_MOVES> quiets_tried {};
+    usize quiets_count = 0;
+
+    std::array<Move, MAX_MOVES> captures_tried {};
+    usize captures_count = 0;
 
     for (Move m = picker.next(); m.is_valid(); m = picker.next())
     {
@@ -342,8 +350,25 @@ Score negamax(Position& pos, i32 depth, Ply ply, Score alpha, Score beta, bool a
                 best_move = m;
                 alpha = score;
                 if constexpr (PvNode) state.update_pv(ply, m);
-                if (alpha >= beta) break;
+                if (alpha >= beta)
+                {
+                    const Score bonus = search::history_bonus(depth);
+                    if (!m.is_tactical())
+                        state.history.update_quiet_cutoff(pos, ply, m, quiets_tried.data(), quiets_count, bonus);
+                    else if (m.is_capture())
+                        state.history.update_capture_cutoff(pos, m, captures_tried.data(), captures_count, bonus);
+                    break;
+                }
             }
+        }
+
+        if (!m.is_tactical())
+        {
+            if (quiets_count < MAX_MOVES) quiets_tried[quiets_count++] = m;
+        }
+        else if (m.is_capture())
+        {
+            if (captures_count < MAX_MOVES) captures_tried[captures_count++] = m;
         }
     }
 
@@ -354,7 +379,7 @@ Score negamax(Position& pos, i32 depth, Ply ply, Score alpha, Score beta, bool a
     return best_score;
 }
 
-RootResult search_root(Position& pos, i32 depth, Score alpha, Score beta, Move prev_best, SearchState& state)
+RootResult search_root(Position& pos, Ply depth, Score alpha, Score beta, Move prev_best, SearchState& state)
 {
     state.clear_pv(0);
 
@@ -377,11 +402,19 @@ RootResult search_root(Position& pos, i32 depth, Score alpha, Score beta, Move p
     generate_legal_moves(pos, list, GenType::All);
     if (list.empty()) return RootResult {-INF, Move::NONE, false};
 
-    MovePicker picker(pos, list, PickerMode::Normal, tt_move);
+    state.history.killers.clear_ply(1);
+
+    MovePicker picker(pos, list, PickerMode::Normal, tt_move, &state.history, 0);
 
     Score best_score = -INF;
     Move best_move = Move::NONE;
     usize moves_played = 0;
+
+    std::array<Move, MAX_MOVES> quiets_tried {};
+    usize quiets_count = 0;
+
+    std::array<Move, MAX_MOVES> captures_tried {};
+    usize captures_count = 0;
 
     for (Move m = picker.next(); m.is_valid(); m = picker.next())
     {
@@ -414,8 +447,25 @@ RootResult search_root(Position& pos, i32 depth, Score alpha, Score beta, Move p
                 best_move = m;
                 alpha = score;
                 state.update_pv(0, m);
-                if (alpha >= beta) break;
+                if (alpha >= beta)
+                {
+                    const Score bonus = search::history_bonus(depth);
+                    if (!m.is_tactical())
+                        state.history.update_quiet_cutoff(pos, 0, m, quiets_tried.data(), quiets_count, bonus);
+                    else if (m.is_capture())
+                        state.history.update_capture_cutoff(pos, m, captures_tried.data(), captures_count, bonus);
+                    break;
+                }
             }
+        }
+
+        if (!m.is_tactical())
+        {
+            if (quiets_count < MAX_MOVES) quiets_tried[quiets_count++] = m;
+        }
+        else if (m.is_capture())
+        {
+            if (captures_count < MAX_MOVES) captures_tried[captures_count++] = m;
         }
     }
 
@@ -432,7 +482,7 @@ RootResult search_root(Position& pos, i32 depth, Score alpha, Score beta, Move p
 } // namespace
 
 void launch_search(
-    Position pos, i32 max_depth, u64 hard_limit_ms, u64 soft_limit_ms, u64 max_nodes, SearchState* state, bool silent
+    Position pos, Ply max_depth, u64 hard_limit_ms, u64 soft_limit_ms, u64 max_nodes, SearchState* state, bool silent
 )
 {
     state->nodes = 0;
@@ -455,7 +505,7 @@ void launch_search(
 
     Move best_move = root_moves[0];
 
-    for (i32 depth = 1; depth <= max_depth; ++depth)
+    for (Ply depth = 1; depth <= max_depth; ++depth)
     {
         const Move prev_best = (depth > 1) ? best_move : Move::NONE;
         const RootResult res = search_root(pos, depth, -INF, INF, prev_best, *state);
@@ -475,7 +525,7 @@ void launch_search(
 
             if (std::abs(score) >= MATE_THRESHOLD)
             {
-                const i32 mate_plies = MATE_VALUE - std::abs(score);
+                const Ply mate_plies = MATE_VALUE - std::abs(score);
                 if (depth >= mate_plies) break;
             }
 

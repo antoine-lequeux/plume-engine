@@ -72,7 +72,7 @@ public:
         __builtin_prefetch(&m_entries[key & cluster_mask]);
     }
 
-    void store(u64 key, i32 depth, Ply ply, Score score, Bound bound, Move best_move, Score static_eval = NO_EVAL);
+    void store(u64 key, Ply depth, Ply ply, Score score, Bound bound, Move best_move, Score static_eval = NO_EVAL);
     [[nodiscard]] bool probe(u64 key, Ply ply, TTEntry& out) const;
     [[nodiscard]] usize get_hashfull() const;
 

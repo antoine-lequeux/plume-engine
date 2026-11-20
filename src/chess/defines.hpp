@@ -26,7 +26,7 @@ using f32 = float;
 using f64 = double;
 
 using Score = i16;
-using Ply = usize;
+using Ply = i32;
 
 constexpr Score INF = 12000;
 constexpr Score MATE_VALUE = 11000;

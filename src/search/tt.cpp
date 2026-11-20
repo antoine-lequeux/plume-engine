@@ -9,15 +9,15 @@ namespace
 
 [[nodiscard]] constexpr Score score_to_tt(Score score, Ply ply)
 {
-    if (score >= MATE_THRESHOLD) return static_cast<Score>(score + static_cast<Score>(ply));
-    if (score <= -MATE_THRESHOLD) return static_cast<Score>(score - static_cast<Score>(ply));
+    if (score >= MATE_THRESHOLD) return static_cast<Score>(score + ply);
+    if (score <= -MATE_THRESHOLD) return static_cast<Score>(score - ply);
     return score;
 }
 
 [[nodiscard]] constexpr Score score_from_tt(Score score, Ply ply)
 {
-    if (score >= MATE_THRESHOLD) return static_cast<Score>(score - static_cast<Score>(ply));
-    if (score <= -MATE_THRESHOLD) return static_cast<Score>(score + static_cast<Score>(ply));
+    if (score >= MATE_THRESHOLD) return static_cast<Score>(score - ply);
+    if (score <= -MATE_THRESHOLD) return static_cast<Score>(score + ply);
     return score;
 }
 
@@ -76,7 +76,7 @@ bool TranspositionTable::probe(u64 key, Ply ply, TTEntry& out) const
     return false;
 }
 
-void TranspositionTable::store(u64 key, i32 depth, Ply ply, Score score, Bound bound, Move best_move, Score static_eval)
+void TranspositionTable::store(u64 key, Ply depth, Ply ply, Score score, Bound bound, Move best_move, Score static_eval)
 {
     __ASSERT__(m_entries != nullptr);
     __ASSERT__(bound.raw != 0);
