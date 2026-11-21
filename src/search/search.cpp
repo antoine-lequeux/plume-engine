@@ -21,6 +21,15 @@ namespace
 constexpr Ply RFP_MAX_DEPTH = 6;
 constexpr Score RFP_MARGIN_PER_DEPTH = 80;
 
+// FP
+constexpr Ply FP_MAX_DEPTH = 6;
+constexpr Score FP_BASE_MARGIN = 100;
+constexpr Score FP_MARGIN_PER_DEPTH = 80;
+
+// LMP
+constexpr Ply LMP_MAX_DEPTH = 7;
+constexpr Ply LMP_BASE_MOVES = 3;
+
 // NMP
 constexpr Ply NMP_MIN_DEPTH = 3;
 constexpr Ply NMP_BASE_REDUCTION = 3;
@@ -266,6 +275,7 @@ Score negamax(Position& pos, Ply depth, Ply ply, Score alpha, Score beta, bool a
     }
 
     const bool in_check = pos.is_in_check();
+    Score eval = NO_EVAL;
 
     if constexpr (!PvNode)
     {
@@ -273,7 +283,7 @@ Score negamax(Position& pos, Ply depth, Ply ply, Score alpha, Score beta, bool a
         {
             if (static_eval == NO_EVAL) static_eval = hce::evaluate(pos);
 
-            Score eval = static_eval;
+            eval = static_eval;
             if (tt_hit)
             {
                 const Bound b = entry.bound();
@@ -350,9 +360,31 @@ Score negamax(Position& pos, Ply depth, Ply ply, Score alpha, Score beta, bool a
 
     for (Move m = picker.next(); m.is_valid(); m = picker.next())
     {
+        const bool is_quiet = !m.is_tactical();
+
+        if constexpr (!PvNode)
+        {
+            if (!in_check && is_quiet && best_score > -MATE_THRESHOLD)
+            {
+                // Late move pruning (LMP)
+                if (depth <= LMP_MAX_DEPTH)
+                {
+                    const usize lmp_threshold = static_cast<usize>(LMP_BASE_MOVES + depth * depth);
+                    if (quiets_count >= lmp_threshold) break;
+                }
+
+                // Futility pruning (FP)
+                const Ply lmr_depth = std::max<Ply>(0, depth - lmr_reduction(depth, moves_played + 1));
+                if (lmr_depth <= FP_MAX_DEPTH)
+                {
+                    const Score fp_margin = static_cast<Score>(FP_BASE_MARGIN + FP_MARGIN_PER_DEPTH * lmr_depth);
+                    if (eval + fp_margin <= alpha) break;
+                }
+            }
+        }
+
         moves_played++;
 
-        const bool is_quiet = !m.is_tactical();
         const bool can_lmr = depth >= LMR_MIN_DEPTH && moves_played > LMR_FULL_MOVES && is_quiet && !in_check;
         const i32 hist_score = can_lmr ? state.history.get_quiet_score(pos, m) : 0;
 
