@@ -8,6 +8,7 @@
 #include "tt.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <format>
 #include <print>
@@ -27,6 +28,35 @@ constexpr Ply NMP_DEPTH_DIVISOR = 3;
 constexpr Score NMP_EVAL_DIVISOR = 200;
 constexpr Ply NMP_MAX_EVAL_REDUCTION = 3;
 constexpr Ply NMP_VERIFICATION_MIN_DEPTH = 12;
+
+// LMR
+constexpr Ply LMR_MIN_DEPTH = 3;
+constexpr usize LMR_PV_FULL_MOVES = 3;
+constexpr usize LMR_NON_PV_FULL_MOVES = 1;
+constexpr usize LMR_TABLE_SIZE = 64;
+constexpr f64 LMR_BASE = 0.75;
+constexpr f64 LMR_DIVISOR = 2.25;
+constexpr i32 LMR_HISTORY_DIVISOR = 8192;
+
+const auto LMR_TABLE = [] {
+    std::array<std::array<Ply, LMR_TABLE_SIZE>, LMR_TABLE_SIZE> table {};
+    for (usize d = 1; d < LMR_TABLE_SIZE; ++d)
+    {
+        for (usize m = 1; m < LMR_TABLE_SIZE; ++m)
+        {
+            const f64 r = LMR_BASE + (std::log(static_cast<f64>(d)) * std::log(static_cast<f64>(m))) / LMR_DIVISOR;
+            table[d][m] = static_cast<Ply>(r);
+        }
+    }
+    return table;
+}();
+
+[[nodiscard]] inline Ply lmr_reduction(Ply depth, usize moves_played)
+{
+    const usize d = std::clamp<usize>(static_cast<usize>(depth), 1, LMR_TABLE_SIZE - 1);
+    const usize m = std::clamp<usize>(moves_played, 1, LMR_TABLE_SIZE - 1);
+    return LMR_TABLE[d][m];
+}
 
 struct RootResult
 {
@@ -306,6 +336,7 @@ Score negamax(Position& pos, Ply depth, Ply ply, Score alpha, Score beta, bool a
 
     Score best_score = -INF;
     Move best_move = Move::NONE;
+    usize moves_played = 0;
 
     std::array<Move, MAX_MOVES> quiets_tried {};
     usize quiets_count = 0;
@@ -313,29 +344,55 @@ Score negamax(Position& pos, Ply depth, Ply ply, Score alpha, Score beta, bool a
     std::array<Move, MAX_MOVES> captures_tried {};
     usize captures_count = 0;
 
+    const Move killer1 = state.history.killers.primary(ply);
+    const Move killer2 = state.history.killers.secondary(ply);
+    constexpr usize LMR_FULL_MOVES = PvNode ? LMR_PV_FULL_MOVES : LMR_NON_PV_FULL_MOVES;
+
     for (Move m = picker.next(); m.is_valid(); m = picker.next())
     {
+        moves_played++;
+
+        const bool is_quiet = !m.is_tactical();
+        const bool can_lmr = depth >= LMR_MIN_DEPTH && moves_played > LMR_FULL_MOVES && is_quiet && !in_check;
+        const i32 hist_score = can_lmr ? state.history.get_quiet_score(pos, m) : 0;
+
         pos.make_move(m);
         state.tt->prefetch(pos.hash());
         state.nodes++;
 
+        const Ply new_depth = depth - 1;
         Score score;
-        if constexpr (PvNode)
+
+        if (moves_played == 1)
         {
-            if (best_score == -INF)
-            {
-                score = neg(negamax<true>(pos, depth - 1, ply + 1, neg(beta), neg(alpha), true, state));
-            }
-            else
-            {
-                score = neg(negamax<false>(pos, depth - 1, ply + 1, neg(alpha + 1), neg(alpha), true, state));
-                if (score > alpha && score < beta)
-                    score = neg(negamax<true>(pos, depth - 1, ply + 1, neg(beta), neg(alpha), true, state));
-            }
+            score = neg(negamax<PvNode>(pos, new_depth, ply + 1, neg(beta), neg(alpha), true, state));
         }
         else
         {
-            score = neg(negamax<false>(pos, depth - 1, ply + 1, neg(alpha + 1), neg(alpha), true, state));
+            Ply r = 0;
+            if (can_lmr)
+            {
+                r = lmr_reduction(depth, moves_played);
+
+                if constexpr (PvNode) r -= 1;
+                if (m == killer1 || m == killer2) r -= 1;
+                if (pos.is_in_check()) r -= 1;
+
+                r -= hist_score / LMR_HISTORY_DIVISOR;
+            }
+
+            const Ply reduced_depth = (r > 0) ? std::max<Ply>(1, new_depth - r) : new_depth;
+
+            score = neg(negamax<false>(pos, reduced_depth, ply + 1, neg(alpha + 1), neg(alpha), true, state));
+
+            if (score > alpha && reduced_depth < new_depth)
+                score = neg(negamax<false>(pos, new_depth, ply + 1, neg(alpha + 1), neg(alpha), true, state));
+
+            if constexpr (PvNode)
+            {
+                if (score > alpha && score < beta)
+                    score = neg(negamax<true>(pos, new_depth, ply + 1, neg(beta), neg(alpha), true, state));
+            }
         }
 
         pos.unmake_move(m);

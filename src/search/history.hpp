@@ -193,6 +193,29 @@ struct History
         return nullptr;
     }
 
+    [[nodiscard]] Score get_quiet_score(const Position& pos, Move m) const
+    {
+        const Color us = pos.side_to_move();
+        const Square from = m.from();
+        const Square to = m.to();
+        const Piece moved = pos.piece_at(from);
+
+        Score sum = quiet.get(us, from, to);
+
+        if (pos.game_ply() >= 1)
+        {
+            if (const PieceToHistory* c1 = get_cont_1(pos.state().last_move, pos.state().moved_piece)) sum += c1->get(moved, to);
+        }
+
+        if (pos.game_ply() >= 2)
+        {
+            const StateInfo& prev2 = pos.state_at(pos.game_ply() - 1);
+            if (const PieceToHistory* c2 = get_cont_2(prev2.last_move, prev2.moved_piece)) sum += c2->get(moved, to);
+        }
+
+        return sum;
+    }
+
     void
     update_quiet_cutoff(const Position& pos, Ply ply, Move cutoff_move, const Move* quiets_tried, usize quiets_count, Score bonus)
     {
