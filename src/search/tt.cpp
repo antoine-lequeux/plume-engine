@@ -58,15 +58,17 @@ void TranspositionTable::new_search()
     current_age = static_cast<u8>((current_age + 1) & 0x3F);
 }
 
-bool TranspositionTable::probe(u64 key, Ply ply, TTEntry& out) const
+bool TranspositionTable::probe(u64 key, Ply ply, TTEntry& out)
 {
     __ASSERT__(m_entries != nullptr);
-    const TTCluster& cluster = m_entries[key & cluster_mask];
+    TTCluster& cluster = m_entries[key & cluster_mask];
 
-    for (const auto& entry : cluster.entries)
+    for (auto& entry : cluster.entries)
     {
-        if (entry.key == key && entry.bound() != Bound::NONE)
+        const Bound b = entry.bound();
+        if (entry.key == key && b != Bound::NONE)
         {
+            if (entry.age() != current_age) entry.set_bound_age(b, current_age);
             out = entry;
             out.score = score_from_tt(out.score, ply);
             return true;
@@ -150,7 +152,7 @@ void TranspositionTable::store(u64 key, Ply depth, Ply ply, Score score, Bound b
         if (!best_move.is_none() && target->move.is_none()) target->move = best_move;
         if (static_eval != NO_EVAL && target->static_eval == NO_EVAL) target->static_eval = static_eval;
         // Refresh age so the entry is retained
-        target->set_bound_age(target->bound(), current_age);
+        if (target->age() != current_age) target->set_bound_age(target->bound(), current_age);
     }
 }
 

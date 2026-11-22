@@ -71,7 +71,7 @@ public:
     }
 
     void store(u64 key, Ply depth, Ply ply, Score score, Bound bound, Move best_move, Score static_eval = NO_EVAL);
-    [[nodiscard]] bool probe(u64 key, Ply ply, TTEntry& out) const;
+    [[nodiscard]] bool probe(u64 key, Ply ply, TTEntry& out);
     [[nodiscard]] usize get_hashfull() const;
 
 private:
