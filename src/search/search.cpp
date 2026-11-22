@@ -154,7 +154,6 @@ Score quiescence(Position& pos, Ply ply, Score alpha, Score beta, SearchState& s
     if (pos.is_draw()) return 0;
     if (ply >= MAX_PLY) return hce::evaluate(pos);
 
-    const Score orig_alpha = alpha;
     const u64 key = pos.hash();
 
     TTEntry entry;
@@ -183,11 +182,7 @@ Score quiescence(Position& pos, Ply ply, Score alpha, Score beta, SearchState& s
     {
         if (static_eval == NO_EVAL) static_eval = hce::evaluate(pos);
 
-        if (static_eval >= beta)
-        {
-            if (!tt_hit) state.tt->store(key, 0, ply, static_eval, Bound::LOWER, Move::NONE, static_eval);
-            return static_eval;
-        }
+        if (static_eval >= beta) return static_eval;
 
         best_score = static_eval;
         if (static_eval > alpha) alpha = static_eval;
@@ -197,8 +192,6 @@ Score quiescence(Position& pos, Ply ply, Score alpha, Score beta, SearchState& s
     generate_legal_moves(pos, list, in_check ? GenType::All : GenType::Captures);
 
     if (list.empty() && in_check) return static_cast<Score>(ply - MATE_VALUE);
-
-    Move best_move = Move::NONE;
 
     if (!list.empty())
     {
@@ -221,17 +214,12 @@ Score quiescence(Position& pos, Ply ply, Score alpha, Score beta, SearchState& s
                 best_score = score;
                 if (score > alpha)
                 {
-                    best_move = m;
                     alpha = score;
                     if (alpha >= beta) break;
                 }
             }
         }
     }
-
-    const Bound bound = (best_score >= beta) ? Bound::LOWER : (PvNode && best_score > orig_alpha) ? Bound::EXACT : Bound::UPPER;
-    const Move store_move = (bound == Bound::UPPER) ? Move::NONE : best_move;
-    state.tt->store(key, 0, ply, best_score, bound, store_move, static_eval);
 
     return best_score;
 }
