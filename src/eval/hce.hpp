@@ -178,10 +178,14 @@ namespace hce
     Score mg = 0, eg = 0;
 
     Score phase = 0;
-    phase += static_cast<Score>(pos.pieces(PieceType::KNIGHT).popcount()) * PIECE_PHASE_WEIGHTS[PieceType::KNIGHT];
-    phase += static_cast<Score>(pos.pieces(PieceType::BISHOP).popcount()) * PIECE_PHASE_WEIGHTS[PieceType::BISHOP];
-    phase += static_cast<Score>(pos.pieces(PieceType::ROOK).popcount()) * PIECE_PHASE_WEIGHTS[PieceType::ROOK];
-    phase += static_cast<Score>(pos.pieces(PieceType::QUEEN).popcount()) * PIECE_PHASE_WEIGHTS[PieceType::QUEEN];
+    phase +=
+        static_cast<Score>(static_cast<Score>(pos.pieces(PieceType::KNIGHT).popcount()) * PIECE_PHASE_WEIGHTS[PieceType::KNIGHT]);
+    phase +=
+        static_cast<Score>(static_cast<Score>(pos.pieces(PieceType::BISHOP).popcount()) * PIECE_PHASE_WEIGHTS[PieceType::BISHOP]);
+    phase +=
+        static_cast<Score>(static_cast<Score>(pos.pieces(PieceType::ROOK).popcount()) * PIECE_PHASE_WEIGHTS[PieceType::ROOK]);
+    phase +=
+        static_cast<Score>(static_cast<Score>(pos.pieces(PieceType::QUEEN).popcount()) * PIECE_PHASE_WEIGHTS[PieceType::QUEEN]);
     phase = std::min(phase, TOTAL_PHASE);
 
     for (Color c : Color::all())
@@ -192,14 +196,14 @@ namespace hce
             for (Square sq : pos.pieces(c, pt))
             {
                 const Square rel_sq = sq.relative_to(c);
-                mg += MG_PSTS[pt][rel_sq] * mult;
-                eg += EG_PSTS[pt][rel_sq] * mult;
-                mg += PIECE_VALUES[pt] * mult;
-                eg += PIECE_VALUES[pt] * mult;
+                mg += static_cast<Score>(MG_PSTS[pt][rel_sq] * mult);
+                eg += static_cast<Score>(EG_PSTS[pt][rel_sq] * mult);
+                mg += static_cast<Score>(PIECE_VALUES[pt] * mult);
+                eg += static_cast<Score>(PIECE_VALUES[pt] * mult);
             }
         }
     }
 
-    return (mg * phase + eg * (TOTAL_PHASE - phase)) / TOTAL_PHASE;
+    return static_cast<Score>((mg * phase + eg * (TOTAL_PHASE - phase)) / TOTAL_PHASE);
 }
 } // namespace hce
