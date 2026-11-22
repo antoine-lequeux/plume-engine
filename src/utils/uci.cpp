@@ -96,8 +96,8 @@ void uci_loop()
 
     auto main_state = std::make_unique<SearchState>();
     main_state->stop = &stop_search;
-    TranspositionTable tt(64);
-    main_state->tt = &tt;
+    auto tt = std::make_unique<TranspositionTable>(64);
+    main_state->tt = tt.get();
 
     std::string line;
     while (std::getline(std::cin, line))
@@ -165,7 +165,7 @@ void uci_loop()
         else if (cmd == "ucinewgame")
         {
             stop_search_thread();
-            tt.clear();
+            tt->clear();
         }
         else if (cmd == "go")
         {
