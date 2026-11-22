@@ -53,6 +53,11 @@ public:
         __ASSERT__(m_game_ply < 512);
         return m_state_history[m_game_ply];
     }
+    [[nodiscard]] const StateInfo& state_at(usize ply) const
+    {
+        __ASSERT__(ply < 512);
+        return m_state_history[ply];
+    }
     [[nodiscard]] u64 hash() const
     {
         __ASSERT__(m_game_ply < 512);
