@@ -2,8 +2,6 @@
 
 #include "chess/defines.hpp"
 
-#include <array>
-#include <type_traits>
 #include <vector>
 
 struct Bound
