@@ -108,7 +108,53 @@ void uci_loop()
 
         const std::string& cmd = tokens[0];
 
-        if (cmd == "position")
+        auto get_integer_safe = []<std::integral T>(const std::string& tok, T min, T max) -> std::optional<T> {
+            T result = 0;
+            auto [_, ec] = std::from_chars(tok.data(), tok.data() + tok.size(), result);
+            if (ec == std::errc::invalid_argument)
+                std::println(stderr, "The argument is not a number, got {}", tok);
+            else if (ec == std::errc::result_out_of_range || result < min || result > max)
+                std::println(stderr, "Value must be between {} and {}, got {}", min, max, tok);
+            else
+                return std::optional(result);
+
+            return std::nullopt;
+        };
+
+        if (cmd == "uci")
+        {
+            std::println("id name Plume 1.0");
+            std::println("id author Antoine Lequeux");
+            std::println("option name Hash type spin default 64 min 1 max 65536");
+            std::println("uciok");
+        }
+        else if (cmd == "isready")
+        {
+            std::println("readyok");
+        }
+        else if (cmd == "ucinewgame")
+        {
+            pos = Position::startpos();
+            tt->clear();
+            main_state->reset();
+        }
+        else if (cmd == "setoption")
+        {
+            if (search_thread.joinable())
+            {
+                stop_search = true;
+                search_thread.join();
+            }
+
+            if (tokens.size() >= 5 && tokens[1] == "name")
+            {
+                if (tokens[2] == "Hash" && tokens[3] == "value")
+                {
+                    if (auto res = get_integer_safe(tokens[4], usize {0}, usize {256})) main_state->tt->resize(res.value());
+                }
+            }
+        }
+        else if (cmd == "position")
         {
             if (tokens.size() >= 2)
             {
@@ -181,19 +227,6 @@ void uci_loop()
             u64 winc = 0, binc = 0;
 
             bool skip_search = false;
-
-            auto get_integer_safe = []<std::integral T>(const std::string& tok, T min, T max) -> std::optional<T> {
-                T result = 0;
-                auto [_, ec] = std::from_chars(tok.data(), tok.data() + tok.size(), result);
-                if (ec == std::errc::invalid_argument)
-                    std::println(stderr, "The argument is not a number, got {}", tok);
-                else if (ec == std::errc::result_out_of_range || result < min || result > max)
-                    std::println(stderr, "Value must be between {} and {}, got {}", min, max, tok);
-                else
-                    return std::optional(result);
-
-                return std::nullopt;
-            };
 
             for (usize i = 1; i < tokens.size(); ++i)
             {
