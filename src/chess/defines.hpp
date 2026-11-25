@@ -681,6 +681,12 @@ struct Bitboard
         return Square(static_cast<u8>(std::countr_zero(self.raw)));
     }
 
+    [[nodiscard]] constexpr Square msb(this Bitboard self)
+    {
+        __ASSERT__(self.raw != 0);
+        return Square(static_cast<u8>(63 ^ std::countl_zero(self.raw)));
+    }
+
     constexpr Square pop_lsb()
     {
         __ASSERT__(raw != 0);

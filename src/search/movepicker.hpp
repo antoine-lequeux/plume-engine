@@ -2,7 +2,7 @@
 
 #include "chess/movelist.hpp"
 #include "chess/position.hpp"
-#include "eval/hce.hpp"
+#include "eval/eval.hpp"
 #include "history.hpp"
 
 enum class PickerMode : u8

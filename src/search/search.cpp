@@ -3,7 +3,7 @@
 #include "chess/defines.hpp"
 #include "chess/movegen.hpp"
 #include "chess/position.hpp"
-#include "eval/hce.hpp"
+#include "eval/eval.hpp"
 #include "movepicker.hpp"
 #include "tt.hpp"
 
@@ -569,7 +569,7 @@ void launch_search(
     state->max_nodes = max_nodes;
     state->check_mask = (hard_limit_ms < 500) ? 511 : 1023;
     state->reset();
-    state->tt->clear();
+    state->tt->new_search();
 
     MoveList root_moves;
     generate_legal_moves(pos, root_moves, GenType::All);

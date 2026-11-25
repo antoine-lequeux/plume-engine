@@ -1,7 +1,7 @@
 #include "uci.hpp"
 
 #include "chess/movegen.hpp"
-#include "eval/hce.hpp"
+#include "eval/eval.hpp"
 #include "search/search.hpp"
 
 #include <chrono>
@@ -10,6 +10,10 @@
 #include <optional>
 #include <print>
 #include <thread>
+
+#ifdef TUNING
+    #include "eval/hcetuner.hpp"
+#endif
 
 namespace
 {
@@ -123,7 +127,7 @@ void uci_loop()
 
         if (cmd == "uci")
         {
-            std::println("id name Plume 1.0");
+            std::println("id name Plume 2.0");
             std::println("id author Antoine Lequeux");
             std::println("option name Hash type spin default 64 min 1 max 65536");
             std::println("uciok");
@@ -150,7 +154,7 @@ void uci_loop()
             {
                 if (tokens[2] == "Hash" && tokens[3] == "value")
                 {
-                    if (auto res = get_integer_safe(tokens[4], usize {0}, usize {256})) main_state->tt->resize(res.value());
+                    if (auto res = get_integer_safe(tokens[4], usize {1}, usize {65536})) main_state->tt->resize(res.value());
                 }
             }
         }
@@ -204,6 +208,19 @@ void uci_loop()
         {
             std::println("HCE score: {} cp", hce::evaluate(pos));
         }
+#ifdef TUNING
+        else if (cmd == "tune")
+        {
+            const char* path = tokens.size() > 1 ? tokens[1].c_str() : "src/eval/hcedata.bin";
+            usize max_pos = 40'000'000;
+            usize epochs = 300;
+            if (tokens.size() > 2)
+                if (auto res = get_integer_safe(tokens[2], usize {1}, usize {200'000'000})) max_pos = res.value();
+            if (tokens.size() > 3)
+                if (auto res = get_integer_safe(tokens[3], usize {1}, usize {10'000})) epochs = res.value();
+            run_tuner(path, max_pos, epochs, "src/eval/tuned_weights.hpp");
+        }
+#endif
         else if (cmd == "d" || cmd == "display")
         {
             pos.display();

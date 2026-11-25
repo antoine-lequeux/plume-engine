@@ -541,6 +541,25 @@ std::expected<Position, std::string> Position::from_fen(std::string_view fen)
     return pos;
 }
 
+Position Position::from_raw_bin(const RawBinEntry& raw)
+{
+    Position pos;
+    Bitboard occ(raw.occ);
+    usize idx = 0;
+
+    while (occ)
+    {
+        const Square sq = occ.pop_lsb();
+        const u8 byte = raw.pieces[idx >> 1];
+        const u8 code = (idx & 1) ? (byte >> 4) : (byte & 0x0F);
+        pos.put_piece(Piece(code), sq);
+        ++idx;
+    }
+
+    pos.m_side_to_move = Color(raw.stm);
+    return pos;
+}
+
 void Position::display(bool white_perspective) const
 {
     std::string out;

@@ -86,6 +86,14 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU")
 endif()
 
 # ---------------------------------------------------------
+# Tuning option
+# ---------------------------------------------------------
+option(TUNE "Enable parameter tuning" OFF)
+if(TUNE)
+    target_compile_definitions(plume PRIVATE TUNING)
+endif()
+
+# ---------------------------------------------------------
 # Architecture target
 # ---------------------------------------------------------
 set(ARCH "native" CACHE STRING "Target architecture: native, avx2, avx512, vnni, apple-silicon")

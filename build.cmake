@@ -13,6 +13,9 @@ endif()
 if(NOT DEFINED BUILD)
     set(BUILD "release")
 endif()
+if(NOT DEFINED TUNE)
+    set(TUNE OFF)
+endif()
 
 string(TOLOWER "${BUILD}" BUILD_LOWER)
 if(BUILD_LOWER STREQUAL "debug")
@@ -40,6 +43,9 @@ endif()
 set(DIR_PREFIX "")
 if(PGO)
     set(DIR_PREFIX "pgo-")
+endif()
+if(TUNE)
+    set(DIR_PREFIX "tune-${DIR_PREFIX}")
 endif()
 
 set(BUILD_SUFFIX "")
@@ -75,20 +81,26 @@ if(NOT PGO)
         set(NEED_CONFIG TRUE)
     endif()
 
+    set(TUNE_STR "")
+    if(TUNE)
+        set(TUNE_STR " | tune")
+    endif()
+    
     if(NEED_CONFIG)
-        message(STATUS "==> Configuring [${COMP} | ${ARCH} | ${CONFIG_TYPE}]...")
+        message(STATUS "==> Configuring [${COMP} | ${ARCH}${TUNE_STR} | ${CONFIG_TYPE}]...")
         execute_process(
             COMMAND ${CMAKE_COMMAND} -B ${BUILD_DIR} ${GEN_ARGS}
                 -DCMAKE_BUILD_TYPE=${CONFIG_TYPE}
                 -DCMAKE_CXX_COMPILER=${CXX_BIN}
                 -DARCH=${ARCH}
                 -DPGO=OFF
+                -DTUNE=${TUNE}
             COMMAND_ERROR_IS_FATAL ANY
         )
         file(TOUCH "${CONFIG_STAMP}")
     endif()
 
-    message(STATUS "==> Compiling binary [${COMP} | ${ARCH} | ${CONFIG_TYPE}]...")
+    message(STATUS "==> Compiling binary [${COMP} | ${ARCH}${TUNE_STR} | ${CONFIG_TYPE}]...")
     execute_process(
         COMMAND ${CMAKE_COMMAND} --build ${BUILD_DIR} -j
         COMMAND_ERROR_IS_FATAL ANY

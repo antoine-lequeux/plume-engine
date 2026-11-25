@@ -4,6 +4,16 @@
 
 #include <expected>
 
+struct [[gnu::packed]] RawBinEntry // Packed to 28 bytes
+{
+    u64 occ;
+    u8 pieces[16];
+    i16 score; // Centipawn score from white's pov
+    u8 wdl;    // 0 = black win, 1 = draw, 2 = white win
+    u8 stm;    // 0 = white, 1 = black
+};
+static_assert(sizeof(RawBinEntry) == 28);
+
 struct StateInfo
 {
     CastlingRights castling_rights = CastlingRights::NONE;
@@ -18,6 +28,7 @@ public:
 
     [[nodiscard]] static std::expected<Position, std::string> from_fen(std::string_view fen);
     [[nodiscard]] static Position startpos();
+    [[nodiscard]] static Position from_raw_bin(const RawBinEntry& raw);
 
     [[nodiscard]] Bitboard pieces(PieceType pt) const { return m_type_bb[pt]; }
     [[nodiscard]] Bitboard pieces(Color c) const { return m_color_bb[c]; }
