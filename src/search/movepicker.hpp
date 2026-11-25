@@ -99,8 +99,9 @@ private:
     static constexpr Score GOOD_TACTICAL_BASE = 15000;
     static constexpr Score KILLER_1_SCORE = 9000;
     static constexpr Score KILLER_2_SCORE = 8500;
-    static constexpr Score BAD_TACTICAL_BASE = -25000;
-    static constexpr Score UNDERPROMO_BASE = -30000;
+    static constexpr Score BAD_TACTICAL_BASE = -24000;
+    static constexpr Score UNDERPROMO_KNIGHT_BASE = -28000;
+    static constexpr Score UNDERPROMO_OTHER_BASE = -29500;
     static constexpr i16 CAPTURE_HISTORY_DIVISOR = 16;
     static constexpr i16 QUIET_HISTORY_DIVISOR = 8;
 
@@ -115,30 +116,30 @@ private:
 
     [[nodiscard]] static Score tactical_score(const Position& pos, Move mv)
     {
-        Score score = mv.is_capture() ? mvv_lva(pos, mv) : 0;
+        i32 score = mv.is_capture() ? mvv_lva(pos, mv) : 0;
         if (mv.is_promotion())
         {
             const PieceType promo = mv.promotion_type();
             if (promo == PieceType::QUEEN)
-                score = static_cast<Score>(score + 9000);
+                score += 4000;
             else if (promo == PieceType::KNIGHT)
-                score = static_cast<Score>(score + 3100);
+                score += 1500;
             else
-                score = static_cast<Score>(score - 5000);
+                score -= 2000;
         }
-        return score;
+        return static_cast<Score>(score);
     }
 
     [[nodiscard]] static Score score_quiescence(const Position& pos, Move mv, const search::History* history)
     {
-        Score score = tactical_score(pos, mv);
+        i32 score = tactical_score(pos, mv);
         if (mv.is_capture() && history)
         {
             const Piece moved = pos.piece_at(mv.from());
             const PieceType victim = mv.is_en_passant() ? PieceType::PAWN : pos.piece_type_at(mv.to());
-            score = static_cast<Score>(score + history->capture.get(moved, mv.to(), victim) / CAPTURE_HISTORY_DIVISOR);
+            score += history->capture.get(moved, mv.to(), victim) / CAPTURE_HISTORY_DIVISOR;
         }
-        return score;
+        return static_cast<Score>(std::clamp<i32>(score, -29000, 29000));
     }
 
     [[nodiscard]] static Score score_normal(
@@ -150,22 +151,23 @@ private:
 
         if (mv.is_tactical())
         {
-            Score tac = tactical_score(pos, mv);
+            if (mv.is_promotion() && mv.promotion_type() != PieceType::QUEEN)
+            {
+                const i32 base = (mv.promotion_type() == PieceType::KNIGHT) ? UNDERPROMO_KNIGHT_BASE : UNDERPROMO_OTHER_BASE;
+                const i32 cap_bonus = mv.is_capture() ? (mvv_lva(pos, mv) / 10) : 0;
+                return static_cast<Score>(base + cap_bonus);
+            }
+
+            i32 tac = tactical_score(pos, mv);
             if (mv.is_capture() && history)
             {
                 const Piece moved = pos.piece_at(mv.from());
                 const PieceType victim = mv.is_en_passant() ? PieceType::PAWN : pos.piece_type_at(mv.to());
-                tac = static_cast<Score>(tac + history->capture.get(moved, mv.to(), victim) / CAPTURE_HISTORY_DIVISOR);
+                tac += history->capture.get(moved, mv.to(), victim) / CAPTURE_HISTORY_DIVISOR;
             }
 
-            if (mv.is_promotion())
-            {
-                if (mv.promotion_type() == PieceType::QUEEN)
-                    return static_cast<Score>(pos.see_ge(mv, 0) ? GOOD_TACTICAL_BASE + tac : BAD_TACTICAL_BASE + tac);
-                return static_cast<Score>(UNDERPROMO_BASE + tac);
-            }
-
-            return static_cast<Score>(pos.see_ge(mv, 0) ? GOOD_TACTICAL_BASE + tac : BAD_TACTICAL_BASE + tac);
+            if (pos.see_ge(mv, 0)) return static_cast<Score>(std::min<i32>(GOOD_TACTICAL_BASE + tac, BEST_MOVE_SCORE - 1));
+            return static_cast<Score>(std::clamp<i32>(BAD_TACTICAL_BASE + tac / 2, -27500, -15000));
         }
 
         if (mv == killer1) return KILLER_1_SCORE;

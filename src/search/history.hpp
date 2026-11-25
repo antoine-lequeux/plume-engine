@@ -193,14 +193,14 @@ struct History
         return nullptr;
     }
 
-    [[nodiscard]] Score get_quiet_score(const Position& pos, Move m) const
+    [[nodiscard]] i32 get_quiet_score(const Position& pos, Move m) const
     {
         const Color us = pos.side_to_move();
         const Square from = m.from();
         const Square to = m.to();
         const Piece moved = pos.piece_at(from);
 
-        Score sum = quiet.get(us, from, to);
+        i32 sum = quiet.get(us, from, to);
 
         if (pos.game_ply() >= 1)
         {

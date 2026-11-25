@@ -345,42 +345,60 @@ Score negamax(Position& pos, Ply depth, Ply ply, Score alpha, Score beta, bool a
     const Move killer1 = state.history.killers.primary(ply);
     const Move killer2 = state.history.killers.secondary(ply);
     constexpr usize LMR_FULL_MOVES = PvNode ? LMR_PV_FULL_MOVES : LMR_NON_PV_FULL_MOVES;
+    bool skip_quiets = false;
 
     for (Move m = picker.next(); m.is_valid(); m = picker.next())
     {
         const bool is_quiet = !m.is_tactical();
+        const bool push_7th = is_quiet && pos.piece_type_at(m.from()) == PieceType::PAWN &&
+                              m.to().rank().relative_to(pos.side_to_move()) == Rank::R7;
 
         if constexpr (!PvNode)
         {
-            if (!in_check && is_quiet && best_score > -MATE_THRESHOLD)
+            if (is_quiet && !push_7th)
             {
-                // Late move pruning (LMP)
-                if (depth <= LMP_MAX_DEPTH)
-                {
-                    const usize lmp_threshold = static_cast<usize>(LMP_BASE_MOVES + depth * depth);
-                    if (quiets_count >= lmp_threshold) break;
-                }
+                if (skip_quiets) continue;
 
-                // Futility pruning (FP)
-                const Ply lmr_depth = std::max<Ply>(0, depth - lmr_reduction(depth, moves_played + 1));
-                if (lmr_depth <= FP_MAX_DEPTH)
+                if (!in_check && best_score > -MATE_THRESHOLD)
                 {
-                    const Score fp_margin = static_cast<Score>(FP_BASE_MARGIN + FP_MARGIN_PER_DEPTH * lmr_depth);
-                    if (eval + fp_margin <= alpha) break;
+                    // Late move pruning (LMP)
+                    if (depth <= LMP_MAX_DEPTH)
+                    {
+                        const usize lmp_threshold = static_cast<usize>(LMP_BASE_MOVES + depth * depth);
+                        if (quiets_count >= lmp_threshold)
+                        {
+                            skip_quiets = true;
+                            continue;
+                        }
+                    }
+
+                    // Futility pruning (FP)
+                    const Ply lmr_depth = std::max<Ply>(0, depth - lmr_reduction(depth, moves_played + 1));
+                    if (lmr_depth <= FP_MAX_DEPTH)
+                    {
+                        const Score fp_margin = static_cast<Score>(FP_BASE_MARGIN + FP_MARGIN_PER_DEPTH * lmr_depth);
+                        if (eval + fp_margin <= alpha)
+                        {
+                            skip_quiets = true;
+                            continue;
+                        }
+                    }
                 }
             }
         }
 
         moves_played++;
 
-        const bool can_lmr = depth >= LMR_MIN_DEPTH && moves_played > LMR_FULL_MOVES && is_quiet && !in_check;
+        const bool can_lmr = depth >= LMR_MIN_DEPTH && moves_played > LMR_FULL_MOVES && is_quiet && !in_check && !push_7th;
         const i32 hist_score = can_lmr ? state.history.get_quiet_score(pos, m) : 0;
 
         pos.make_move(m);
         state.tt->prefetch(pos.hash());
         state.nodes++;
 
-        const Ply new_depth = depth - 1;
+        const bool gives_check = pos.is_in_check();
+        const Ply extension = (ply < MAX_PLY / 2 && (push_7th || (gives_check && (PvNode || moves_played == 1)))) ? 1 : 0;
+        const Ply new_depth = depth - 1 + extension;
         Score score;
 
         if (moves_played == 1)
@@ -390,13 +408,13 @@ Score negamax(Position& pos, Ply depth, Ply ply, Score alpha, Score beta, bool a
         else
         {
             Ply r = 0;
-            if (can_lmr)
+            if (can_lmr && extension == 0)
             {
                 r = lmr_reduction(depth, moves_played);
 
                 if constexpr (PvNode) r -= 1;
                 if (m == killer1 || m == killer2) r -= 1;
-                if (pos.is_in_check()) r -= 1;
+                if (gives_check) r -= 1;
 
                 r -= hist_score / LMR_HISTORY_DIVISOR;
             }
