@@ -224,7 +224,7 @@ Score quiescence(Position& pos, Ply ply, Score alpha, Score beta, SearchState& s
     return best_score;
 }
 
-template <bool PvNode>
+template <bool PvNode, bool SkipRFP = false>
 Score negamax(Position& pos, Ply depth, Ply ply, Score alpha, Score beta, bool allow_null, SearchState& state)
 {
     if constexpr (!PvNode) __ASSERT__(beta == alpha + 1);
@@ -280,10 +280,13 @@ Score negamax(Position& pos, Ply depth, Ply ply, Score alpha, Score beta, bool a
             }
 
             // Reverse futility pruning (RFP)
-            if (depth <= RFP_MAX_DEPTH && std::abs(beta) < MATE_THRESHOLD && eval < MATE_THRESHOLD)
+            if constexpr (!SkipRFP)
             {
-                const Score margin = static_cast<Score>(RFP_MARGIN_PER_DEPTH * depth);
-                if (eval - margin >= beta) return static_cast<Score>(eval - margin);
+                if (depth <= RFP_MAX_DEPTH && std::abs(beta) < MATE_THRESHOLD && eval < MATE_THRESHOLD)
+                {
+                    const Score margin = static_cast<Score>(RFP_MARGIN_PER_DEPTH * depth);
+                    if (eval - margin >= beta) return static_cast<Score>(eval - margin);
+                }
             }
 
             // Null move pruning (NMP)
@@ -311,7 +314,7 @@ Score negamax(Position& pos, Ply depth, Ply ply, Score alpha, Score beta, bool a
                     if (depth < NMP_VERIFICATION_MIN_DEPTH) return clamped_score;
 
                     const Score verify_score =
-                        negamax<false>(pos, null_depth, ply, static_cast<Score>(beta - 1), beta, false, state);
+                        negamax<false, true>(pos, null_depth, ply, static_cast<Score>(beta - 1), beta, false, state);
                     if (state.should_stop()) return 0;
                     if (verify_score >= beta) return clamped_score;
                 }
