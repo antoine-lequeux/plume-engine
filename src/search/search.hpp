@@ -72,7 +72,8 @@ struct SearchState
 
     [[nodiscard]] bool should_stop()
     {
-        if (stop && stop->load(std::memory_order_relaxed)) return true;
+        __ASSERT__(stop != nullptr);
+        if (stop->load(std::memory_order_relaxed)) return true;
 
         if (nodes >= max_nodes)
         {
