@@ -31,6 +31,8 @@ struct SearchState
     std::array<std::array<Move, MAX_PLY>, MAX_PLY> pv_table {};
     std::array<i32, MAX_PLY> pv_length {};
 
+    Move best_move = Move::NONE;
+
     void update_pv(Ply ply, Move m)
     {
         if (ply < 0 || ply >= MAX_PLY) return;
@@ -90,7 +92,7 @@ struct SearchState
     }
 };
 
-void launch_search(
+Ply launch_search(
     Position pos, Ply max_depth, u64 hard_time_limit_ms, u64 soft_time_limit_ms, u64 max_nodes, SearchState* state,
     bool silent = false
 );

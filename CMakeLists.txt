@@ -73,6 +73,7 @@ target_sources(plume PRIVATE
     src/search/search.cpp
     src/search/tt.cpp
     src/utils/uci.cpp
+    src/utils/benchmark.cpp
 )
 
 # Allow #embed and #include to resolve relative to project root and src/

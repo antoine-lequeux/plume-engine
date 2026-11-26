@@ -1,5 +1,6 @@
 #include "uci.hpp"
 
+#include "benchmark.hpp"
 #include "chess/movegen.hpp"
 #include "eval/eval.hpp"
 #include "search/search.hpp"
@@ -360,6 +361,10 @@ void uci_loop()
         else if (cmd == "stop")
         {
             stop_search_thread();
+        }
+        else if (cmd == "bench")
+        {
+            run_benchmark();
         }
         else if (cmd == "quit")
         {

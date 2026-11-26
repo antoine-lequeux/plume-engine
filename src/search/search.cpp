@@ -576,7 +576,7 @@ RootResult search_root(Position& pos, Ply depth, Score alpha, Score beta, Move p
 
 } // namespace
 
-void launch_search(
+Ply launch_search(
     Position pos, Ply max_depth, u64 hard_limit_ms, u64 soft_limit_ms, u64 max_nodes, SearchState* state, bool silent
 )
 {
@@ -595,10 +595,11 @@ void launch_search(
     if (root_moves.empty())
     {
         if (!silent) std::println("bestmove (none)");
-        return;
+        return 0;
     }
 
     Move best_move = root_moves[0];
+    Ply highest_depth = 0;
 
     for (Ply depth = 1; depth <= max_depth; ++depth)
     {
@@ -615,8 +616,10 @@ void launch_search(
                 state->pv_table[0][0] = best_move;
                 state->pv_length[0] = 1;
             }
+            state->best_move = state->pv_table[0][0];
 
             if (!silent) print_search_info(pos, depth, score, *state);
+            highest_depth = depth;
 
             if (std::abs(score) >= MATE_THRESHOLD)
             {
@@ -636,4 +639,6 @@ void launch_search(
     }
 
     if (!silent) std::println("bestmove {}", best_move);
+
+    return highest_depth;
 }
