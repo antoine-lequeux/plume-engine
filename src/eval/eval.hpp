@@ -115,9 +115,11 @@ inline constexpr ColorArray<SquareArray<Bitboard>> PASSED_PAWN_MASK = [] {
     for (Square sq : Square::all())
     {
         const u8 f = sq.file().raw;
+        const u8 r = sq.rank().raw;
         const Bitboard files = FILE_BB[f] | ADJACENT_FILES_BB[f];
-        res[Color::WHITE][sq] = fill_north(Bitboard::from_square(sq).shift(Direction::N)) & files;
-        res[Color::BLACK][sq] = fill_south(Bitboard::from_square(sq).shift(Direction::S)) & files;
+        const Bitboard rank_bb = Bitboard(Bitboard::RANK_1.raw << (r * 8));
+        res[Color::WHITE][sq] = fill_north(rank_bb.shift(Direction::N)) & files;
+        res[Color::BLACK][sq] = fill_south(rank_bb.shift(Direction::S)) & files;
     }
     return res;
 }();
@@ -242,7 +244,7 @@ struct EvalWeights
     i32 rook_trapped {};           // Uncastled king trapping rook with low mobility
     i32 rook_on_king_ring {};      // Rook on open/semi-open file aligned with enemy king zone
     i32 queen_weak_slider {};      // Queen exposed to discovered attack/pin by enemy R/B
-    i32 queen_infiltration {};     // Queen in enemy half not attacked by enemy pawns
+    i32 queen_infiltration {};     // Queen on enemy 5th rank outside enemy pawn attack spans
 
     // King safety
     i32 king_shelter[2][8] {};     // [is_king_file][rel_rank of shelter pawn 1..6] (0 = absent baseline)
@@ -282,274 +284,274 @@ struct alignas(8) EvalTrace
 // clang-format off
 inline constexpr EvalWeights DEFAULT_WEIGHTS {
     .material = {
-        S( 100,  115), S( 409,  385), S( 431,  395), S( 590,  664), S(1197, 1206), S(   0,    0)
+        S(  98,  130), S( 442,  476), S( 465,  483), S( 635,  817), S(1417, 1410), S(   0,    0)
     },
     .pst = {
         SquareArray<i32> {
             S(   0,    0), S(   0,    0), S(   0,    0), S(   0,    0), S(   0,    0), S(   0,    0), S(   0,    0), S(   0,    0),
-            S(  -2,   -1), S(   3,   16), S( -14,   15), S( -10,   15), S(  -6,   24), S(  21,    9), S(  22,   10), S(  -2,   -7),
-            S( -12,  -12), S( -11,    1), S( -20,   -8), S( -24,   -4), S( -11,   -5), S(  -3,   -6), S(  -5,   -3), S(  -9,  -16),
-            S(  -5,   -8), S(   1,    1), S(  -7,  -14), S(  -7,  -18), S(   8,  -18), S(  13,  -16), S(   0,   -1), S(  -5,  -10),
-            S(  20,    9), S(  18,   13), S(   7,    3), S(  13,   -5), S(  32,   -9), S(  34,   -2), S(  11,   16), S(  23,    5),
-            S(  39,   38), S(  29,   45), S(  27,   34), S(  31,   28), S(  58,   19), S(  70,   27), S(  48,   37), S(  36,   35),
-            S(  85,   79), S(  76,   81), S(  76,   70), S(  75,   58), S(  70,   55), S(  52,   67), S(  34,   73), S(  58,   67),
+            S(  -5,    1), S(   4,   19), S( -17,   15), S( -12,   14), S(  -7,   20), S(  20,    4), S(  25,    7), S(  -5,  -12),
+            S( -17,   -9), S( -12,    7), S( -24,   -6), S( -28,   -1), S( -15,   -7), S(  -7,   -9), S(  -6,   -2), S( -15,  -18),
+            S(  -6,   -3), S(   6,    7), S(  -5,  -14), S(  -2,  -16), S(  12,  -21), S(  17,  -19), S(   6,    1), S(  -6,  -11),
+            S(  21,   14), S(  24,   18), S(  12,    1), S(  20,   -8), S(  41,  -17), S(  41,   -8), S(  20,   16), S(  25,    3),
+            S(  57,   56), S(  51,   62), S(  50,   42), S(  59,   33), S(  89,   18), S(  94,   30), S(  72,   49), S(  55,   47),
+            S(  85,   94), S(  67,  104), S(  76,   78), S(  82,   65), S(  70,   64), S(  56,   80), S(  33,   95), S(  54,   83),
             S(   0,    0), S(   0,    0), S(   0,    0), S(   0,    0), S(   0,    0), S(   0,    0), S(   0,    0), S(   0,    0)
         },
         SquareArray<i32> {
-            S( -51,  -11), S( -20,  -15), S( -25,   -7), S( -12,   -2), S(  -5,  -11), S( -26,  -10), S( -35,    2), S( -43,    2),
-            S( -29,  -11), S( -27,    1), S( -21,  -14), S(  -6,  -13), S(  -2,  -15), S( -17,  -11), S( -17,   -2), S( -23,   -3),
-            S( -25,  -16), S(  -8,  -10), S(  -7,   -7), S(   6,    1), S(   8,   -1), S(  -7,  -16), S(   2,  -11), S( -13,   -2),
-            S(   8,    9), S(  13,    3), S(  17,    7), S(  13,   15), S(  12,   18), S(  27,    9), S(  22,   11), S(  14,   11),
-            S(  29,    8), S(  19,    8), S(  28,   13), S(  40,   17), S(  20,   28), S(  36,   20), S(  24,   22), S(  42,   14),
-            S(   7,    4), S(  41,    5), S(  31,   11), S(  40,   13), S(  63,    7), S(  72,    9), S(  43,    7), S(  29,    4),
-            S(  14,   -7), S(   5,    3), S(  51,   -7), S(  54,    4), S(  51,    5), S(  55,  -17), S(  15,   -1), S(  41,  -14),
-            S( -96,  -33), S(  -8,    5), S( -13,   11), S(  11,    7), S(  34,   10), S( -41,   10), S(  -4,   -3), S( -67,  -54)
+            S( -57,  -13), S( -23,  -17), S( -26,   -8), S( -15,   -1), S(  -7,  -10), S( -28,  -11), S( -38,    2), S( -46,    2),
+            S( -31,  -14), S( -29,    0), S( -20,  -17), S(  -7,  -14), S(  -4,  -16), S( -17,  -13), S( -18,   -3), S( -26,   -4),
+            S( -26,  -19), S(  -9,  -12), S(  -8,   -8), S(   6,    1), S(   8,   -1), S(  -7,  -16), S(   2,  -13), S( -15,   -2),
+            S(   6,   10), S(  14,    3), S(  17,    8), S(  14,   17), S(  15,   18), S(  30,    9), S(  25,    9), S(  15,    9),
+            S(  30,    7), S(  20,    7), S(  30,   13), S(  44,   17), S(  25,   29), S(  43,   20), S(  29,   22), S(  45,   12),
+            S(   5,    2), S(  44,    4), S(  35,   11), S(  44,   15), S(  77,    4), S(  88,    7), S(  49,    7), S(  33,    0),
+            S(  11,  -13), S(   4,    0), S(  52,   -9), S(  64,    0), S(  59,    1), S(  61,  -24), S(  11,   -4), S(  45,  -23),
+            S(-193,    4), S( -35,    9), S( -30,   13), S(   9,    5), S(  52,    1), S(-113,   30), S( -18,   -5), S(-158,  -34)
         },
         SquareArray<i32> {
-            S(   2,  -29), S(  24,  -12), S( -13,   -6), S( -16,   -6), S(  -2,   -9), S( -24,    2), S(  11,  -15), S( -12,  -31),
-            S(  17,   -3), S(  -3,  -30), S(  12,   -7), S( -16,    5), S( -11,   -1), S(   6,  -10), S(   1,  -34), S(  19,  -22),
-            S(   7,    1), S(  18,    6), S(  -7,   -9), S(   5,   10), S(   2,   15), S( -11,  -17), S(  19,   -7), S(  10,   -7),
-            S(   7,   -2), S(   9,    9), S(   7,   18), S(  23,   18), S(  19,   15), S(  11,   13), S(   5,    5), S(  30,  -15),
-            S(  -1,    4), S(  21,   10), S(  18,   15), S(  31,   21), S(  31,   23), S(  35,   13), S(  18,   15), S(  -4,    5),
-            S(   3,    4), S(  25,   10), S(   0,   -6), S(  29,   11), S(  44,    9), S(  50,   -4), S(  51,    9), S(  30,    6),
-            S(  -5,    0), S( -16,  -11), S(  24,    3), S(  10,    8), S(  19,    5), S(  10,    4), S( -41,   -3), S( -15,    0),
-            S( -32,  -14), S(  -5,    5), S( -23,    9), S( -16,    8), S( -18,    6), S( -40,    8), S(  13,   -3), S( -48,  -17)
+            S(   3,  -34), S(  23,  -13), S( -14,   -7), S( -17,   -6), S(  -3,  -10), S( -23,    1), S(   9,  -15), S( -11,  -36),
+            S(  17,   -2), S(  -3,  -35), S(  12,   -8), S( -16,    4), S( -12,   -2), S(   5,  -10), S(   3,  -40), S(  19,  -25),
+            S(   6,    1), S(  18,    7), S(  -7,  -11), S(   5,   11), S(   1,   17), S( -10,  -22), S(  18,   -7), S(  10,   -9),
+            S(   7,   -3), S(   8,   11), S(   7,   20), S(  23,   21), S(  20,   16), S(  12,   13), S(   5,    7), S(  31,  -19),
+            S(  -1,    3), S(  22,   12), S(  18,   17), S(  32,   24), S(  31,   26), S(  35,   16), S(  19,   18), S(  -3,    5),
+            S(   4,    5), S(  25,   14), S(   0,   -8), S(  29,   14), S(  45,   12), S(  52,   -4), S(  55,   12), S(  32,    7),
+            S(  -9,    1), S( -19,  -13), S(  20,    8), S(   2,   14), S(  15,   10), S(   4,   10), S( -44,   -3), S( -19,   -1),
+            S( -45,  -12), S( -20,   14), S( -34,   17), S( -34,   18), S( -30,   13), S( -67,   20), S(  15,   -3), S( -67,  -14)
         },
         SquareArray<i32> {
-            S( -14,   -2), S( -12,    0), S(  -2,   -4), S(   7,  -14), S(   6,  -19), S(  -7,   -6), S( -19,    0), S( -13,  -11),
-            S( -21,    2), S( -17,    6), S(   5,   -3), S(  12,  -12), S(   6,  -13), S(   0,  -10), S(  -9,   -9), S( -45,    0),
-            S( -17,    7), S(  -3,    9), S(   2,    4), S(  13,   -8), S(  16,  -10), S(   4,    3), S(  23,  -10), S(  -3,  -12),
-            S(  -8,   11), S(   5,   15), S(  14,   10), S(  21,   -1), S(   8,    3), S(  14,   12), S(  31,    0), S(   4,   -4),
-            S(  11,   17), S(  24,   22), S(  36,   13), S(  41,    4), S(  37,    5), S(  49,   10), S(  52,    7), S(  31,    0),
-            S(  21,   22), S(  41,   19), S(  45,   14), S(  62,    2), S(  73,   -6), S(  82,    3), S(  68,    4), S(  47,    4),
-            S(   8,   14), S(   0,   22), S(  30,   10), S(  36,    3), S(  29,    3), S(  47,    1), S(   9,   16), S(  37,    1),
-            S(  50,   21), S(  61,   23), S(  58,   18), S(  60,   13), S(  52,   13), S(  58,   19), S(  62,   18), S(  64,   11)
+            S( -16,   -1), S( -15,    1), S(  -4,   -3), S(   6,  -15), S(   4,  -18), S( -10,   -4), S( -21,    1), S( -14,  -13),
+            S( -24,    3), S( -20,    8), S(   4,   -1), S(  12,  -13), S(   5,  -11), S(  -2,   -8), S( -11,   -7), S( -50,    3),
+            S( -20,    8), S(  -6,   11), S(   1,    6), S(  13,   -7), S(  13,   -6), S(   1,    7), S(  20,   -7), S(  -6,  -11),
+            S( -12,   15), S(   1,   19), S(  12,   14), S(  20,    1), S(   6,    7), S(  10,   18), S(  28,    5), S(   0,    0),
+            S(   9,   21), S(  22,   27), S(  35,   17), S(  42,    6), S(  36,   11), S(  49,   16), S(  50,   13), S(  30,    5),
+            S(  20,   25), S(  40,   23), S(  44,   17), S(  66,    2), S(  80,   -6), S(  94,    3), S(  75,    5), S(  46,    9),
+            S(  32,    4), S(  25,   13), S(  59,   -1), S(  70,  -12), S(  58,   -7), S(  75,   -8), S(  29,   11), S(  56,   -5),
+            S(  54,   23), S(  62,   25), S(  66,   18), S(  73,    8), S(  62,   13), S(  72,   18), S(  72,   19), S(  71,   13)
         },
         SquareArray<i32> {
-            S(  14,  -40), S(  -8,  -18), S( -13,  -16), S(  -9,  -21), S(  -8,  -24), S( -13,  -38), S(  -5,  -52), S(   8,  -50),
-            S(   1,  -17), S(   3,  -13), S(   5,  -18), S(   1,  -12), S(   8,  -28), S(  11,  -46), S(  14,  -68), S(  17,  -52),
-            S(   9,  -15), S(   0,    8), S(  -8,   26), S(  -8,   19), S(  -4,   16), S(   4,    2), S(  23,  -22), S(  24,  -41),
-            S(   6,  -21), S(  -3,   10), S( -11,   27), S( -16,   45), S( -11,   25), S(  -2,   10), S(  19,  -16), S(  13,  -18),
-            S(   2,  -15), S(   0,    8), S( -10,   35), S( -16,   44), S(  -3,   43), S(  13,   11), S(  11,   14), S(  26,  -27),
-            S(   5,    4), S(   4,   28), S(  -2,   46), S(   1,   53), S(  17,   46), S(  49,   24), S(  42,   12), S(  45,    9),
-            S(  -9,   25), S( -21,   47), S(   5,   44), S(   0,   46), S(  -6,   50), S(  22,   21), S(  33,   31), S(  61,    4),
-            S(  17,    6), S(  37,    5), S(  38,    1), S(  38,    5), S(  37,    8), S(  45,    5), S(  56,    5), S(  67,   -9)
+            S(  14,  -43), S(  -8,  -23), S( -14,  -19), S( -10,  -25), S(  -8,  -28), S( -14,  -49), S(  -3,  -73), S(  13,  -69),
+            S(   0,  -21), S(   2,  -18), S(   5,  -25), S(   1,  -18), S(   7,  -33), S(  11,  -55), S(  17,  -90), S(  19,  -66),
+            S(   8,  -19), S(  -1,    5), S(  -8,   21), S(  -8,   14), S(  -3,   10), S(   4,   -4), S(  23,  -29), S(  25,  -56),
+            S(   8,   -8), S(  -3,   23), S( -10,   39), S( -14,   58), S( -12,   35), S(  -2,   18), S(  19,  -11), S(  14,   -9),
+            S(  -4,   -1), S(  -4,   20), S( -14,   47), S( -20,   60), S(  -5,   58), S(  10,   25), S(   9,   27), S(  22,  -13),
+            S(   2,    4), S(   3,   30), S(  -4,   50), S(   1,   58), S(  16,   56), S(  54,   29), S(  47,   16), S(  48,    6),
+            S( -14,   30), S( -25,   51), S(   2,   48), S(  -9,   62), S( -16,   67), S(  19,   34), S(  24,   46), S(  76,  -10),
+            S(  12,   13), S(  40,    3), S(  47,   -1), S(  40,   10), S(  41,   10), S(  79,  -15), S( 119,  -38), S( 106,  -37)
         },
         SquareArray<i32> {
-            S(   9,  -41), S(  44,  -31), S(  28,  -11), S( -64,   17), S( -12,   -9), S( -44,    2), S(  15,  -29), S(  -2,  -49),
-            S(  43,  -35), S(  24,   -7), S(  -8,   11), S( -34,   22), S( -44,   22), S( -19,    8), S(  10,  -12), S(   6,  -30),
-            S(  -1,  -18), S(  23,    1), S(   4,   18), S(  -7,   27), S( -22,   27), S( -18,   14), S(  -5,   -2), S( -26,  -19),
-            S(   3,   -8), S(  28,   15), S(  22,   31), S(  13,   41), S(  -7,   39), S(  -2,   26), S(  -3,   10), S( -45,   -6),
-            S(   9,    6), S(  29,   32), S(  30,   46), S(  16,   54), S(  15,   52), S(  16,   42), S(  14,   30), S( -16,    3),
-            S(  20,   14), S(  41,   46), S(  38,   58), S(  34,   61), S(  33,   61), S(  40,   61), S(  38,   47), S(  15,   14),
-            S(  19,   -3), S(  38,   42), S(  39,   54), S(  29,   53), S(  23,   57), S(  32,   57), S(  31,   48), S(   7,    1),
-            S(   1,  -43), S(  27,   19), S(  30,   34), S(  22,   33), S(  17,   35), S(  24,   34), S(  18,   22), S(  -3,  -35)
+            S(  20,  -64), S(  48,  -40), S(  30,  -16), S( -73,   22), S( -13,  -13), S( -43,    0), S(  19,  -37), S(   4,  -63),
+            S(  52,  -50), S(  27,  -11), S( -12,   14), S( -44,   30), S( -49,   25), S( -21,    8), S(  13,  -17), S(  10,  -38),
+            S(   9,  -31), S(  23,   -1), S( -11,   26), S( -29,   40), S( -40,   36), S( -28,   19), S( -11,   -2), S( -26,  -25),
+            S(   4,  -15), S(  29,   16), S(  -4,   45), S( -39,   64), S( -49,   57), S( -29,   38), S( -16,   15), S( -54,   -8),
+            S(   8,    4), S(  23,   42), S( -14,   69), S( -50,   87), S( -64,   85), S( -32,   67), S( -21,   49), S( -35,   10),
+            S(  26,   14), S(  37,   61), S( -10,   89), S( -44,  103), S( -41,  101), S( -17,   98), S(   4,   72), S(  -4,   27),
+            S(  64,  -23), S(  59,   49), S(  20,   79), S( -22,   88), S( -35,   90), S(  -9,   91), S(   5,   72), S(  -6,    3),
+            S(  91, -106), S( 115,    3), S(  71,   38), S(  17,   52), S(  -1,   51), S(  24,   53), S(  36,   31), S(  12,  -68)
         }
     },
-    .tempo = S(  26,    7),
-    .bishop_pair = S(  40,   72),
-    .knight_pair = S(  -2,   -9),
-    .rook_pair = S(  -6,    5),
-    .opposite_colored_bishops = S(  14,  -40),
+    .tempo = S(  26,    9),
+    .bishop_pair = S(  35,   86),
+    .knight_pair = S(  -5,   -6),
+    .rook_pair = S(  -5,  -19),
+    .opposite_colored_bishops = S(  -7,  -12),
     .knight_pawn_adj = {
-        S( -58,  -41), S(  43,  -33), S(  26,  -25), S(   7,  -15), S(  -2,   -6), S(  -6,    7), S(  -2,   22), S(   3,   40), S(   3,   56)
+        S( -79,  -40), S(  10,  -27), S(  14,  -22), S(   1,  -13), S(  -4,   -7), S(  -5,    3), S(   0,   18), S(   4,   37), S(   4,   54)
     },
     .rook_pawn_adj = {
-        S(  75,  -44), S(  46,  -32), S(  24,  -20), S(   9,  -10), S(   1,   -3), S(  -4,    9), S(  -6,   27), S(  -5,   43), S(   2,   44)
+        S(  69,  -18), S(  18,    4), S(  13,   -6), S(   5,   -5), S(   0,   -5), S(  -3,    0), S(  -3,   11), S(  -1,   22), S(   6,   20)
     },
     .isolated_pawn = {
         {
-            S(  12,   -4), S(  -2,  -18), S(  -4,  -11), S(  -3,  -13), S(  -3,  -14), S(  -6,   -9), S(  -2,  -10), S( -12,    5)
+            S(  17,   -2), S(  -2,  -17), S(  -5,   -9), S(  -1,  -15), S(  -1,  -16), S(  -6,  -10), S(  -1,  -13), S(  -5,    5)
         },
         {
-            S(   4,   -5), S(  -2,  -20), S(  -7,  -22), S(  -9,  -27), S( -17,  -24), S(  -9,  -19), S(  -1,  -21), S(  -8,  -12)
+            S(  12,   -7), S(  -1,  -24), S(  -3,  -23), S(  -4,  -32), S( -12,  -26), S(  -5,  -21), S(   2,  -25), S(   2,  -10)
         }
     },
     .doubled_pawn = {
         {
-            S( -71,  -35), S( -15,  -28), S(  -7,  -28), S(  -5,  -26), S( -12,  -18), S(  -8,  -29), S(   3,  -33), S( -24,  -51)
+            S( -74,  -39), S( -17,  -29), S(  -5,  -26), S(  -4,  -23), S( -10,   -9), S(  -8,  -19), S(  -1,  -28), S( -27,  -48)
         },
         {
-            S( -53,  -53), S( -52,  -24), S( -29,  -10), S( -35,    6), S( -39,    2), S( -48,  -14), S( -40,  -32), S( -41,  -41)
+            S( -59,  -55), S( -48,  -26), S( -27,   -8), S( -37,   11), S( -38,   10), S( -48,   -5), S( -39,  -29), S( -47,  -41)
         }
     },
     .backward_pawn = {
         {
-            S(   7,  -10), S(   4,  -13), S(   1,  -10), S(   0,   -9), S(   8,  -14), S(   4,   -6), S(   3,  -11), S(   0,  -10)
+            S(   7,   -9), S(   4,  -13), S(   1,  -11), S(   1,  -12), S(  10,  -17), S(   7,   -8), S(   3,  -12), S(   1,  -10)
         },
         {
-            S(   3,   -8), S(  -4,  -10), S(  -6,   -8), S(  -5,   -6), S(  -6,   -6), S( -13,   -3), S( -10,   -6), S(  -3,    0)
+            S(   4,  -11), S(  -4,  -14), S(  -4,  -11), S(  -4,  -10), S(  -5,   -8), S( -12,   -6), S(  -8,  -11), S(  -2,    0)
         }
     },
     .phalanx_pawn = {
-        S(   0,    0), S(   0,    4), S(  11,    8), S(  15,   11), S(  25,   16), S(  51,   59), S(   0,    0), S(   0,    0)
+        S(   0,    0), S(   1,    5), S(  13,    8), S(  13,   11), S(  22,   19), S(  68,   64), S(   0,    0), S(   0,    0)
     },
     .supported_pawn = {
         {
-            S(   0,    0), S(   0,    0), S(  17,   15), S(  12,   15), S(  26,   19), S(  46,   41), S(   0,    0), S(   0,    0)
+            S(   0,    0), S(   0,    0), S(  20,   16), S(  13,   13), S(  25,   19), S(  44,   51), S(   0,    0), S(   0,    0)
         },
         {
-            S(   0,    0), S(   0,    0), S(  21,   20), S(  23,   22), S(  42,   35), S(  19,   25), S(   0,    0), S(   0,    0)
+            S(   0,    0), S(   0,    0), S(  26,   20), S(  22,   21), S(  39,   39), S( 117,   82), S(   0,    0), S(   0,    0)
         }
     },
     .blocked_pawn = {
-        S(  -4,  -12), S(   4,  -31)
+        S(  -9,  -11), S( -15,  -44)
     },
     .candidate_passed = {
         {
-            S(   0,    0), S(  -7,  -10), S(  -2,   -8), S(   7,   -6), S(   6,   -3), S(  32,   16), S(   0,    0), S(   0,    0)
+            S(   0,    0), S(   6,   -8), S(   5,   -2), S(  -2,   10), S(  -1,   11), S(  -2,   33), S(   0,    0), S(   0,    0)
         },
         {
-            S(   0,    0), S(   1,   -7), S(   3,   -5), S(   9,    5), S(  11,   30), S(  36,   44), S(   0,    0), S(   0,    0)
+            S(   0,    0), S(   6,   -6), S(   7,    1), S(   5,   19), S(   3,   47), S(   2,   60), S(   0,    0), S(   0,    0)
         }
     },
-    .pawn_island = S( -17,   16),
+    .pawn_island = S( -19,   13),
     .passed_pawn = {
         {
-            S(   0,    0), S( -26,  -15), S( -23,   -2), S(  -4,    9), S(  11,   21), S(  34,   38), S(  56,   56), S(   0,    0)
+            S(   0,    0), S( -28,   -7), S( -23,    3), S( -13,   19), S(  -2,   38), S(  -2,   59), S(  50,   83), S(   0,    0)
         },
         {
-            S(   0,    0), S( -14,  -23), S( -19,   -4), S(   3,   13), S(  21,   32), S(  56,   47), S(  89,   59), S(   0,    0)
+            S(   0,    0), S( -16,  -18), S( -15,   -2), S(  -5,   22), S(   9,   50), S(  20,   68), S(  88,   86), S(   0,    0)
         },
         {
-            S(   0,    0), S( -21,  -13), S( -19,    1), S(   2,   20), S(  22,   32), S(  44,   54), S( 110,   83), S(   0,    0)
+            S(   0,    0), S( -23,   -4), S( -18,    7), S(  -6,   33), S(   9,   54), S(   5,   82), S( 101,  125), S(   0,    0)
         },
         {
-            S(   0,    0), S( -16,  -16), S(  -7,   -1), S(  13,   27), S(  40,   52), S(  91,   81), S( 155,  155), S(   0,    0)
+            S(   0,    0), S( -18,   -8), S(  -9,    6), S(   4,   41), S(  24,   78), S(  53,  111), S( 216,  209), S(   0,    0)
         },
         {
-            S(   0,    0), S( -40,    1), S( -39,   13), S( -28,   49), S(  29,   70), S(  98,   99), S( 147,  153), S(   0,    0)
+            S(   0,    0), S( -88,   22), S( -69,   28), S( -53,   69), S(  -7,  105), S(  57,  133), S( 145,  208), S(   0,    0)
         }
     },
     .passed_pawn_file = {
-        S(   4,    5), S(  11,    6), S(   2,    1), S(   4,   -5), S( -13,   -3), S( -19,   -4), S( -11,    2), S(   3,   -6)
+        S(   0,    5), S(  11,    5), S(   5,   -3), S(   5,   -8), S( -12,   -2), S( -14,   -1), S( -11,    7), S(   1,   -5)
     },
     .passed_connected = {
         {
-            S(   0,    0), S(   8,  -11), S(   5,    7), S(  11,   17), S(  35,   24), S(  69,   48), S(  41,   76), S(   0,    0)
+            S(   0,    0), S(  10,  -10), S(   6,   10), S(  16,   18), S(  49,   25), S( 119,   44), S( 168,  182), S(   0,    0)
         },
         {
-            S(   0,    0), S(   0,    0), S(  36,    5), S(  24,   13), S(  41,   26), S(  73,   44), S(  86,   62), S(   0,    0)
+            S(   0,    0), S(   0,    0), S(  42,    6), S(  30,   14), S(  48,   29), S(  93,   49), S( 199,   55), S(   0,    0)
         },
         {
-            S(   0,    0), S(   0,    0), S(  36,    2), S(  32,   23), S(  48,   47), S(  30,   51), S(   1,    2), S(   0,    0)
+            S(   0,    0), S(   0,    0), S(  53,   -3), S(  44,   28), S(  81,   49), S( 138,   95), S( 218,  221), S(   0,    0)
         }
     },
     .passed_our_king_dist = {
-        S(   3,   36), S(   4,   38), S(   5,   23), S(  -7,    8), S(  -7,   -7), S(  -2,  -17), S(  11,  -22), S(  10,  -23)
+        S( -44,   56), S(  -2,   46), S(   8,   25), S(  -7,   10), S(  -7,   -8), S(  -2,  -19), S(  13,  -26), S(   7,  -25)
     },
     .passed_their_king_dist = {
-        S( -59,  -10), S( -11,  -11), S(   8,  -19), S(   6,   -5), S(   5,    7), S(   3,   16), S( -10,   25), S( -13,   21)
+        S( -70,  -12), S( -14,  -15), S(  11,  -24), S(   6,   -5), S(   4,   10), S(   3,   20), S( -10,   29), S( -11,   21)
     },
     .passed_rook_behind = {
-        S( -27,  -36), S(  14,   28)
+        S( -16,  -50), S(  16,   25)
     },
     .knight_mobility = {
-        S( -71,  -95), S( -42,  -54), S( -25,  -25), S( -11,  -14), S(  -3,   -4), S(   3,    7), S(  11,    9), S(  17,    9), S(  22,    5)
+        S( -62, -138), S( -38,  -61), S( -23,  -28), S( -10,  -15), S(  -2,   -6), S(   3,    7), S(  10,    9), S(  17,    9), S(  22,    4)
     },
     .bishop_mobility = {
-        S( -54,  -73), S( -40,  -35), S( -18,  -25), S( -11,   -9), S(  -1,   -2), S(   5,    3), S(  10,    6),
-        S(  12,    5), S(  15,    7), S(  19,    3), S(  24,    2), S(  38,   -7), S(  36,    0), S(  51,  -14)
+        S( -53,  -84), S( -39,  -38), S( -17,  -28), S( -10,  -10), S(  -1,   -3), S(   6,    3), S(  11,    7),
+        S(  13,    7), S(  16,    8), S(  19,    6), S(  25,    3), S(  36,   -3), S(  35,    1), S(  52,  -11)
     },
     .rook_mobility = {
-        S(-112,  -91), S( -31,  -66), S( -10,  -41), S( -12,  -25), S(  -8,  -17), S(  -7,   -6), S(  -3,   -2), S(   1,    1),
-        S(   6,    5), S(  11,    6), S(  14,    8), S(  19,    8), S(  24,    8), S(  25,   11), S(  61,  -13)
+        S(-142,  -99), S( -29,  -74), S( -10,  -43), S( -12,  -27), S(  -8,  -20), S(  -8,   -9), S(  -3,   -4), S(   1,    0),
+        S(   6,    4), S(  11,    6), S(  14,    9), S(  19,   10), S(  24,   10), S(  25,   13), S(  37,    4)
     },
     .queen_mobility = {
-        S( -20,  -41), S( -58,  -54), S( -35,  -71), S( -20,  -76), S( -13,  -75), S( -11,  -49), S(  -8,  -34),
-        S(  -6,  -20), S(  -2,  -12), S(  -1,   -1), S(   1,    5), S(   2,   10), S(   3,   14), S(   3,   15),
-        S(   3,   15), S(   3,   15), S(   3,   13), S(   5,    9), S(  10,    1), S(  16,   -8), S(  22,  -18),
-        S(  35,  -37), S(  28,  -37), S(  30,  -51), S(  15,  -53), S(  -1,  -59), S( -17,  -58), S( -24,  -67)
+        S(-175, -219), S( -70, -167), S( -28, -132), S( -19,  -83), S( -13,  -69), S( -11,  -42), S(  -8,  -28),
+        S(  -6,  -17), S(  -3,  -11), S(  -1,   -2), S(   1,    3), S(   3,    8), S(   4,   11), S(   5,   13),
+        S(   4,   14), S(   4,   15), S(   5,   13), S(   7,    9), S(   9,    4), S(  16,   -5), S(  22,  -15),
+        S(  37,  -32), S(  44,  -41), S(  62,  -64), S(  66,  -71), S(  66,  -86), S(  42,  -81), S(  28,  -89)
     },
     .knight_outpost = {
         {
-            S(  16,   -9), S(  25,    2)
+            S(  15,  -10), S(  25,    1)
         },
         {
-            S(  24,   -7), S(  34,   10)
+            S(  24,   -9), S(  34,   10)
         }
     },
     .bishop_outpost = {
         {
-            S(   7,   -7), S(  26,    3)
+            S(   5,   -6), S(  24,    6)
         },
         {
-            S(  16,   -8), S(  41,    1)
+            S(  15,   -8), S(  41,    5)
         }
     },
-    .reachable_outpost = S(  21,   12),
+    .reachable_outpost = S(  21,   13),
     .minor_behind_pawn = S(  11,    3),
     .bishop_pawns_same_color = {
-        S(  12,   -6), S(   9,   -1), S(   4,    1), S(  -1,    2), S(  -5,    3), S(  -8,    2), S( -12,    1), S( -15,   -5), S( -20,  -12)
+        S(   8,    0), S(   9,    0), S(   5,    0), S(   0,    0), S(  -4,    0), S(  -6,   -2), S(  -9,   -4), S( -11,  -11), S( -12,  -24)
     },
-    .bishop_rammed_pawns = S(  -1,  -16),
-    .bishop_long_diagonal = S(  20,   22),
-    .knight_king_protector = S(   6,    9),
-    .bishop_king_protector = S(   5,    2),
+    .bishop_rammed_pawns = S(  -1,  -17),
+    .bishop_long_diagonal = S(  19,   28),
+    .knight_king_protector = S(   7,    8),
+    .bishop_king_protector = S(   4,    4),
     .rook_open_file = {
-        S(  24,   -1), S(  30,   -3), S(  20,   10), S(  19,   16), S(  22,   14), S(  32,    3), S(  53,   -4), S(  52,   -5)
+        S(  26,   -3), S(  30,   -4), S(  19,   10), S(  18,   18), S(  23,   15), S(  32,    3), S(  52,   -4), S(  55,   -9)
     },
     .rook_semi_open_file = {
-        S(  13,   14), S(  19,   -1), S(  12,    3), S(   6,    6), S(   7,    7), S(  11,    2), S(  24,   -4), S(   7,   12)
+        S(  12,   18), S(  19,    1), S(  11,    4), S(   4,    8), S(   8,    4), S(  15,   -2), S(  25,   -7), S(   7,   12)
     },
-    .rook_on_seventh = S(  18,   19),
-    .rook_connected = S(  -1,   -3),
-    .rook_trapped = S(  -3,  -20),
-    .rook_on_king_ring = S(  14,  -16),
-    .queen_weak_slider = S( -22,   10),
-    .queen_infiltration = S(  10,   13),
+    .rook_on_seventh = S( -10,   33),
+    .rook_connected = S(  -2,   -3),
+    .rook_trapped = S(   0,  -26),
+    .rook_on_king_ring = S(  15,  -17),
+    .queen_weak_slider = S( -21,    3),
+    .queen_infiltration = S(  15,   -1),
     .king_shelter = {
         {
-            S(   0,    0), S(  31,   -6), S(  22,    2), S(  10,    7), S(   6,    6), S(   8,   11), S(  20,   24), S(   0,    0)
+            S(   0,    0), S(  32,   -4), S(  24,    4), S(  11,   10), S(   7,   10), S(   1,   20), S(   3,   28), S(   0,    0)
         },
         {
-            S(   0,    0), S(  17,   -9), S(  11,   -1), S(  -7,    9), S( -15,    7), S( -21,   15), S(  14,   35), S(   0,    0)
+            S(   0,    0), S(  17,   -8), S(  12,    0), S(  -7,    9), S( -16,    9), S( -39,   26), S( -52,   57), S(   0,    0)
         }
     },
     .king_storm = {
         {
-            S(   0,    0), S(  58,   56), S( -10,   51), S( -19,   22), S(  -5,    4)
+            S(   0,    0), S(  35,   78), S( -29,   69), S( -18,   25), S(  -5,    5)
         },
         {
-            S(   0,    0), S(   0,    0), S( -26,  -11), S(  -2,   -7), S(  10,  -11)
+            S(   0,    0), S(   0,    0), S( -30,  -12), S(  -4,   -6), S(  11,  -11)
         }
     },
     .king_open_file = {
-        S( -72,   16), S( -75,    7), S( -63,    2), S( -42,   -9), S( -32,   -7), S( -59,    2), S( -67,   10), S( -56,   16)
+        S(-101,   28), S(-100,   13), S( -66,    0), S( -36,  -18), S( -32,  -11), S( -59,   -1), S( -72,   11), S( -59,   15)
     },
     .king_semi_open_file = {
-        S( -27,   29), S( -47,   16), S( -30,   -1), S( -27,   -7), S(  -5,  -14), S( -37,    5), S( -28,   13), S( -27,   24)
+        S( -45,   45), S( -59,   23), S( -31,   -2), S( -25,  -14), S(  -4,  -18), S( -42,    5), S( -33,   17), S( -35,   31)
     },
-    .king_pawnless_flank = S( -43,  -38),
+    .king_pawnless_flank = S( -26,  -61),
     .king_zone_attacks = {
-        S(  12,   -2), S(   5,    2), S(   0,    4), S(   1,    8)
+        S(  11,   -3), S(   6,    0), S(   0,    2), S(   3,    6)
     },
     .king_attack_count = {
-        S(   0,    0), S(  -4,   -6), S(  -9,   18), S(   2,   26), S(  36,   12), S(  56,   14), S(   9,    1), S(   0,    0)
+        S(   0,    0), S(  -6,   -2), S( -15,   39), S(  -6,   51), S(  30,   34), S(  62,    4), S(  51,   49), S( 100,  100)
     },
-    .king_queenless_attack = S( -25,  -13),
+    .king_queenless_attack = S( -20,  -29),
     .safe_check = {
-        S(  56,    1), S(  24,   11), S(  60,   -4), S(  26,   39)
+        S(  56,    1), S(  18,   18), S(  54,   -1), S(  25,   46)
     },
     .contact_check = {
-        S(  53,   16), S(  38,   30)
+        S(  71,   14), S(  81,   42)
     },
-    .king_zone_weak = S(  15,   -2),
+    .king_zone_weak = S(  14,   -1),
     .king_flank_attack = {
-        S(   4,   -2), S(   6,   -1)
+        S(   3,   -3), S(   5,   -2)
     },
     .threat_by_pawn = {
-        S(  67,   37), S(  61,   43), S(  63,   27), S(  57,    3)
+        S(  67,   43), S(  62,   50), S(  69,   25), S(  60,    1)
     },
     .threat_by_minor = {
-        S(   7,   16), S(  21,   20), S(  22,   10), S(  64,   13), S(  42,   17)
+        S(   6,   18), S(  21,   23), S(  21,   10), S(  68,   10), S(  43,   17)
     },
     .threat_by_rook = {
-        S(   7,   20), S(  24,   36), S(  32,   27), S( -18,   21), S(  45,   20)
+        S(   6,   21), S(  26,   39), S(  34,   31), S( -14,   17), S(  48,   14)
     },
-    .threat_by_king = S(  24,   23),
-    .hanging_piece = S(  16,   14),
-    .push_threat = S(  14,   10),
+    .threat_by_king = S(  26,   24),
+    .hanging_piece = S(  16,   15),
+    .push_threat = S(  14,   12),
     .restricted_piece = S(   4,   -1),
     .space = S(   1,    0)
 };
@@ -659,7 +661,8 @@ template <Color Us, bool Trace>
     const Bitboard our_pawns = pos.pieces(Us, PieceType::PAWN);
     const Bitboard their_pawns = pos.pieces(Them, PieceType::PAWN);
     const Bitboard all_pawns = our_pawns | their_pawns;
-    const u32 our_pawn_count = std::min(8u, our_pawns.popcount());
+    const u32 our_pawn_count = our_pawns.popcount();
+    __ASSERT__(our_pawn_count <= 8);
     const Square our_ksq = us.ksq;
     const Bitboard enemy_king_zone = them.king_zone;
     const Bitboard mob_area = us.mobility_area;
@@ -733,8 +736,9 @@ template <Color Us, bool Trace>
     for (Square sq : pot_candidates)
     {
         const Square stop_sq = sq + Up;
-        const u32 sentries = (eval_masks::PASSED_PAWN_MASK[Us][stop_sq] & their_pawns).popcount();
-        const u32 supporters = (eval_masks::PASSED_PAWN_MASK[Them][sq] & our_pawns).popcount();
+        const Bitboard adj_files = eval_masks::ADJACENT_FILES_BB[sq.file().raw];
+        const u32 sentries = (eval_masks::PASSED_PAWN_MASK[Us][stop_sq] & adj_files & their_pawns).popcount();
+        const u32 supporters = (eval_masks::PASSED_PAWN_MASK[Them][stop_sq] & adj_files & our_pawns).popcount();
         if (supporters >= sentries)
         {
             const bool can_adv = !(occ & stop_sq) && ((attacks::pawn(stop_sq, Them) & our_pawns).popcount() >=
@@ -831,7 +835,8 @@ template <Color Us, bool Trace>
             if (behind_pawn & sq) add(w.minor_behind_pawn);
 
             const Bitboard same_col = (eval_masks::LIGHT_SQUARES & sq) ? eval_masks::LIGHT_SQUARES : eval_masks::DARK_SQUARES;
-            const u32 same_col_pawns = std::min(8u, (our_pawns & same_col).popcount());
+            const u32 same_col_pawns = (our_pawns & same_col).popcount();
+            __ASSERT__(same_col_pawns <= 8);
             add(w.bishop_pawns_same_color[same_col_pawns]);
 
             if (const u32 rammed = (blocked & same_col).popcount()) add_n(w.bishop_rammed_pawns, static_cast<i32>(rammed));
@@ -925,7 +930,7 @@ template <Color Us, bool Trace>
 
         const Bitboard enemy_b = pos.pieces(Them, PieceType::BISHOP);
         const Bitboard enemy_r = pos.pieces(Them, PieceType::ROOK);
-        constexpr Bitboard infil_ranks = Bitboard::RANK_4 | Bitboard::RANK_5;
+        constexpr Bitboard infil_ranks = (Us == Color::WHITE) ? Bitboard::RANK_5 : Bitboard::RANK_4;
 
         for (Square sq : our_queens)
         {
@@ -987,10 +992,11 @@ template <Color Us, bool Trace>
         const Bitboard f_bb = eval_masks::FILE_BB[f];
 
         const Bitboard our_f_pawns = our_pawns & f_bb;
-        u8 our_r = 0;
+        u8 our_r = 8;
         if (our_f_pawns)
         {
             our_r = (Us == Color::WHITE) ? our_f_pawns.lsb().rank().raw : static_cast<u8>(7 - our_f_pawns.msb().rank().raw);
+            __ASSERT__(our_r >= 1 && our_r <= 6);
             add(w.king_shelter[f == kf][our_r]);
         }
 
@@ -1001,7 +1007,7 @@ template <Color Us, bool Trace>
                 (Us == Color::WHITE) ? their_f_pawns.lsb().rank().raw : static_cast<u8>(7 - their_f_pawns.msb().rank().raw);
             if (their_r <= 4)
             {
-                const bool storm_blocked = (our_r != 0) && (their_r == static_cast<u8>(our_r + 1));
+                const bool storm_blocked = (their_r == static_cast<u8>(our_r + 1));
                 add(w.king_storm[storm_blocked][their_r]);
             }
         }
@@ -1106,7 +1112,8 @@ template <Color Us, bool Trace>
 
     // King danger, weak squares, and safe checks
     const Bitboard enemy_non_kq_def = them.pawn_attacks | them.knight_attacks | them.bishop_attacks | them.rook_attacks;
-    const Bitboard weak_enemy_sq = us.all_attacks & ~enemy_non_kq_def & (~them.all_attacks | us.double_attacks);
+    const Bitboard weak_enemy_sq =
+        us.all_attacks & ~enemy_non_kq_def & ~them.double_attacks & (~them.all_attacks | us.double_attacks);
 
     if (us.king_attackers_count > 0)
     {
@@ -1179,15 +1186,37 @@ template <Color Us, bool Trace>
     const Bitboard poorly_defended = ~them.pawn_attacks & (~them.all_attacks | us.double_attacks);
     const Bitboard weak_enemies = enemy_non_king & poorly_defended;
 
+    constexpr u8 THEM_BASE = (Them == Color::WHITE) ? 0 : 6;
     if (const Bitboard pawn_threats = us.pawn_attacks & enemy_minors_majors)
-        for (Square sq : pawn_threats) add(w.threat_by_pawn[pos.piece_type_at(sq).raw - 1]);
+    {
+        for (Square sq : pawn_threats)
+        {
+            const Piece p = pos.piece_at(sq);
+            __ASSERT__(p.raw >= THEM_BASE + 1 && p.raw <= THEM_BASE + 4);
+            add(w.threat_by_pawn[p.piece_type().raw - 1]);
+        }
+    }
 
     const Bitboard minor_att = us.knight_attacks | us.bishop_attacks;
     if (const Bitboard minor_threats = minor_att & (weak_enemies | pos.ortho_sliders(Them)))
-        for (Square sq : minor_threats) add(w.threat_by_minor[pos.piece_type_at(sq).raw]);
+    {
+        for (Square sq : minor_threats)
+        {
+            const Piece p = pos.piece_at(sq);
+            __ASSERT__(p.raw >= THEM_BASE && p.raw <= THEM_BASE + 4);
+            add(w.threat_by_minor[p.piece_type().raw]);
+        }
+    }
 
     if (const Bitboard rook_threats = us.rook_attacks & (weak_enemies | pos.pieces(Them, PieceType::QUEEN)))
-        for (Square sq : rook_threats) add(w.threat_by_rook[pos.piece_type_at(sq).raw]);
+    {
+        for (Square sq : rook_threats)
+        {
+            const Piece p = pos.piece_at(sq);
+            __ASSERT__(p.raw >= THEM_BASE && p.raw <= THEM_BASE + 4);
+            add(w.threat_by_rook[p.piece_type().raw]);
+        }
+    }
 
     if (const u32 kt = (us.king_attacks & weak_enemies).popcount()) add_n(w.threat_by_king, static_cast<i32>(kt));
 
@@ -1205,6 +1234,56 @@ template <Color Us, bool Trace>
     const Bitboard safe_space =
         eval_masks::SPACE_MASK[Us] & ~our_pawns & ~them.pawn_attacks & (us.pawn_rear_span | (us.all_attacks & ~them.all_attacks));
     if (const u32 sp = safe_space.popcount()) add_n(w.space, static_cast<i32>(sp));
+}
+
+inline constexpr std::array<i32, 8> EG_SCALE_LEVELS = {0, 16, 32, 48, 64, 80, 96, 128};
+
+// Endgame scale factor to account for drawish positions
+[[nodiscard]] inline u8 compute_eg_scale_idx(const Position& pos, i32 score_sign)
+{
+    const Color strong = (score_sign >= 0) ? Color::WHITE : Color::BLACK;
+    const Color weak = !strong;
+
+    const u32 sp = pos.pieces(strong, PieceType::PAWN).popcount();
+    const u32 wp = pos.pieces(weak, PieceType::PAWN).popcount();
+
+    const u32 sn = pos.pieces(strong, PieceType::KNIGHT).popcount();
+    const u32 sb = pos.pieces(strong, PieceType::BISHOP).popcount();
+    const u32 sr = pos.pieces(strong, PieceType::ROOK).popcount();
+    const u32 sq = pos.pieces(strong, PieceType::QUEEN).popcount();
+
+    const u32 wn = pos.pieces(weak, PieceType::KNIGHT).popcount();
+    const u32 wb = pos.pieces(weak, PieceType::BISHOP).popcount();
+    const u32 wr = pos.pieces(weak, PieceType::ROOK).popcount();
+    const u32 wq = pos.pieces(weak, PieceType::QUEEN).popcount();
+
+    const i32 s_npm = static_cast<i32>((sn + sb) * 3 + sr * 5 + sq * 9);
+    const i32 w_npm = static_cast<i32>((wn + wb) * 3 + wr * 5 + wq * 9);
+
+    const Bitboard white_b = pos.pieces(Color::WHITE, PieceType::BISHOP);
+    const Bitboard black_b = pos.pieces(Color::BLACK, PieceType::BISHOP);
+    const bool ocb = white_b.exactly_one() && black_b.exactly_one() &&
+                     bool(white_b & eval_masks::LIGHT_SQUARES) != bool(black_b & eval_masks::LIGHT_SQUARES);
+
+    // Opposite colored bishops endgame
+    if (ocb && sr == 0 && wr == 0 && sq == 0 && wq == 0 && sn == 0 && wn == 0) return (sp <= wp + 1) ? 3 : 4;
+
+    // Stronger side has no pawns left
+    if (sp == 0)
+    {
+        // Single minor or two knights vs bare king cannot force mate
+        if (s_npm <= 3 || (s_npm == 6 && sn == 2 && wp == 0)) return 0;
+        // Equal or small non pawn advantage is generally drawish
+        if (s_npm - w_npm <= 3) return (s_npm <= w_npm) ? 1 : 2;
+    }
+
+    // Opposite colored bishops with other pieces in early endgames
+    if (ocb && s_npm <= 10 && w_npm <= 10) return 6;
+
+    // Single pawn against minor/rook with small piece advantage
+    if (sp == 1 && w_npm >= 3 && s_npm - w_npm <= 2) return 5;
+
+    return 7;
 }
 
 template <bool Trace = false>
@@ -1259,7 +1338,11 @@ template <bool Trace = false>
     );
     phase = std::min(phase, 24);
 
-    const i32 eval = (mg_val(score) * phase + eg_val(score) * (24 - phase)) / 24;
+    const i32 mg = mg_val(score);
+    const i32 eg = eg_val(score);
+    const i32 eg_scale = (phase <= 12) ? EG_SCALE_LEVELS[compute_eg_scale_idx(pos, eg)] : 128;
+    const i32 eg_scaled = (eg * eg_scale) / 128;
+    const i32 eval = (mg * phase + eg_scaled * (24 - phase)) / 24;
     return pos.side_to_move() == Color::WHITE ? eval : -eval;
 }
 

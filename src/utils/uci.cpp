@@ -127,7 +127,7 @@ void uci_loop()
 
         if (cmd == "uci")
         {
-            std::println("id name Plume 2.1");
+            std::println("id name Plume 2.2");
             std::println("id author Antoine Lequeux");
             std::println("option name Hash type spin default 64 min 1 max 65536");
             std::println("uciok");
