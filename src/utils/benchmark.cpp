@@ -66,11 +66,11 @@ inline constexpr std::array<TestPosition, NB_POSITIONS> POSITIONS = {{
     {"8/p7/2bp4/1pp1k1p1/4N1P1/1P1PK3/P1P5/8 b - - 3 38", "c6e4"},
 }};
 
-inline constexpr u64 THINK_TIME_MS = 1000;
+inline constexpr u64 THINK_TIME_MS = 400;
 
 static std::atomic_bool stop_search {false};
 
-template <bool silent>
+template <bool pgo>
 void run_benchmark()
 {
     auto main_state = std::make_unique<SearchState>();
@@ -86,9 +86,9 @@ void run_benchmark()
         tt->clear();
         stop_search = false;
         Position pos = Position::from_fen(test_pos.fen).value();
-        const u64 true_search_time = THINK_TIME_MS / (i / 10 + 1);
+        const u64 true_search_time = pgo ? (THINK_TIME_MS * 3) / (i / 5 + 1) : THINK_TIME_MS;
         Ply depth = launch_search(pos, 99, true_search_time, true_search_time, 9999999999, main_state.get(), true);
-        if (!silent)
+        if (!pgo)
         {
             const auto nps = (main_state->nodes * 1000) / true_search_time;
             const auto uci = main_state->best_move.to_uci();
@@ -106,7 +106,7 @@ void run_benchmark()
         }
         i++;
     }
-    if (!silent)
+    if (!pgo)
     {
         std::println("PASSED: {}/{}", n_passed, NB_POSITIONS);
         std::println("FAILED:");

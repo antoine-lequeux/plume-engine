@@ -1,4 +1,4 @@
 #pragma once
 
-template <bool silent = false>
+template <bool pgo = false>
 void run_benchmark();
