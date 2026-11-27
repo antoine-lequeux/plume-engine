@@ -13,7 +13,7 @@ enum class PickerMode : u8
 
 [[nodiscard]] constexpr i32 make_key(Move m, Score score)
 {
-    return static_cast<i32>((static_cast<u32>(static_cast<u16>(score)) << 16) | m.data);
+    return static_cast<i32>((static_cast<u32>(score) << 16) | m.data);
 }
 
 [[nodiscard]] constexpr Move key_move(i32 key)
