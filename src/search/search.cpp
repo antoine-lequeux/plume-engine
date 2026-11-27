@@ -19,12 +19,14 @@ namespace
 
 // RFP
 constexpr Ply RFP_MAX_DEPTH = 6;
-constexpr Score RFP_MARGIN_PER_DEPTH = 80;
+constexpr Score RFP_MARGIN_PER_DEPTH = 85;
+constexpr Score RFP_IMPROVING_MARGIN = 50;
 
 // FP
 constexpr Ply FP_MAX_DEPTH = 6;
-constexpr Score FP_BASE_MARGIN = 100;
+constexpr Score FP_BASE_MARGIN = 90;
 constexpr Score FP_MARGIN_PER_DEPTH = 80;
+constexpr Score FP_IMPROVING_MARGIN = 40;
 
 // LMP
 constexpr Ply LMP_MAX_DEPTH = 7;
@@ -225,7 +227,7 @@ Score quiescence(Position& pos, Ply ply, Score alpha, Score beta, SearchState& s
 }
 
 template <bool PvNode, bool SkipRFP = false>
-Score negamax(Position& pos, Ply depth, Ply ply, Score alpha, Score beta, bool allow_null, SearchState& state)
+Score negamax(Position& pos, Ply depth, Ply ply, Score alpha, Score beta, bool allow_null, SearchState& state, SearchStack* ss)
 {
     if constexpr (!PvNode) __ASSERT__(beta == alpha + 1);
 
@@ -264,27 +266,42 @@ Score negamax(Position& pos, Ply depth, Ply ply, Score alpha, Score beta, bool a
 
     const bool in_check = pos.is_in_check();
     Score eval = NO_EVAL;
+    bool improving = false;
+
+    if (!in_check)
+    {
+        if (static_eval == NO_EVAL) static_eval = hce::evaluate(pos);
+        ss->static_eval = static_eval;
+
+        if ((ss - 2)->static_eval != NO_EVAL)
+            improving = static_eval > (ss - 2)->static_eval;
+        else if ((ss - 4)->static_eval != NO_EVAL)
+            improving = static_eval > (ss - 4)->static_eval;
+
+        eval = static_eval;
+        if (tt_hit)
+        {
+            const Bound b = entry.bound();
+            if (b == Bound::EXACT || (b == Bound::LOWER && entry.score > eval) || (b == Bound::UPPER && entry.score < eval))
+                eval = entry.score;
+        }
+    }
+    else
+    {
+        ss->static_eval = NO_EVAL;
+    }
 
     if constexpr (!PvNode)
     {
         if (!in_check)
         {
-            if (static_eval == NO_EVAL) static_eval = hce::evaluate(pos);
-
-            eval = static_eval;
-            if (tt_hit)
-            {
-                const Bound b = entry.bound();
-                if (b == Bound::EXACT || (b == Bound::LOWER && entry.score > eval) || (b == Bound::UPPER && entry.score < eval))
-                    eval = entry.score;
-            }
-
             // Reverse futility pruning (RFP)
             if constexpr (!SkipRFP)
             {
                 if (depth <= RFP_MAX_DEPTH && std::abs(beta) < MATE_THRESHOLD && eval < MATE_THRESHOLD)
                 {
-                    const Score margin = static_cast<Score>(RFP_MARGIN_PER_DEPTH * depth);
+                    const Score margin =
+                        static_cast<Score>(RFP_MARGIN_PER_DEPTH * depth - (improving ? RFP_IMPROVING_MARGIN : 0));
                     if (eval - margin >= beta) return static_cast<Score>(eval - margin);
                 }
             }
@@ -297,11 +314,15 @@ Score negamax(Position& pos, Ply depth, Ply ply, Score alpha, Score beta, bool a
                 const Ply r = NMP_BASE_REDUCTION + depth / NMP_DEPTH_DIVISOR + eval_reduction;
                 const Ply null_depth = std::max<Ply>(0, depth - r);
 
+                ss->current_move = Move::NONE;
+                ss->moved_piece = Piece::NONE;
+
                 pos.make_null_move();
                 state.tt->prefetch(pos.hash());
                 state.nodes++;
 
-                const Score null_score = neg(negamax<false>(pos, null_depth, ply + 1, neg(beta), neg(beta - 1), false, state));
+                const Score null_score =
+                    neg(negamax<false>(pos, null_depth, ply + 1, neg(beta), neg(beta - 1), false, state, ss + 1));
 
                 pos.unmake_null_move();
 
@@ -314,7 +335,7 @@ Score negamax(Position& pos, Ply depth, Ply ply, Score alpha, Score beta, bool a
                     if (depth < NMP_VERIFICATION_MIN_DEPTH) return clamped_score;
 
                     const Score verify_score =
-                        negamax<false, true>(pos, null_depth, ply, static_cast<Score>(beta - 1), beta, false, state);
+                        negamax<false, true>(pos, null_depth, ply, static_cast<Score>(beta - 1), beta, false, state, ss);
                     if (state.should_stop()) return 0;
                     if (verify_score >= beta) return clamped_score;
                 }
@@ -367,7 +388,7 @@ Score negamax(Position& pos, Ply depth, Ply ply, Score alpha, Score beta, bool a
                     // Late move pruning (LMP)
                     if (depth <= LMP_MAX_DEPTH)
                     {
-                        const usize lmp_threshold = static_cast<usize>(LMP_BASE_MOVES + depth * depth);
+                        const usize lmp_threshold = static_cast<usize>((LMP_BASE_MOVES + depth * depth) / (improving ? 1 : 2));
                         if (quiets_count >= lmp_threshold)
                         {
                             skip_quiets = true;
@@ -379,7 +400,9 @@ Score negamax(Position& pos, Ply depth, Ply ply, Score alpha, Score beta, bool a
                     const Ply lmr_depth = std::max<Ply>(0, depth - lmr_reduction(depth, moves_played + 1));
                     if (lmr_depth <= FP_MAX_DEPTH)
                     {
-                        const Score fp_margin = static_cast<Score>(FP_BASE_MARGIN + FP_MARGIN_PER_DEPTH * lmr_depth);
+                        const Score fp_margin = static_cast<Score>(
+                            FP_BASE_MARGIN + FP_MARGIN_PER_DEPTH * lmr_depth + (improving ? FP_IMPROVING_MARGIN : 0)
+                        );
                         if (eval + fp_margin <= alpha)
                         {
                             skip_quiets = true;
@@ -395,6 +418,9 @@ Score negamax(Position& pos, Ply depth, Ply ply, Score alpha, Score beta, bool a
         const bool can_lmr = depth >= LMR_MIN_DEPTH && moves_played > LMR_FULL_MOVES && is_quiet && !in_check && !push_7th;
         const i32 hist_score = can_lmr ? state.history.get_quiet_score(pos, m) : 0;
 
+        ss->current_move = m;
+        ss->moved_piece = pos.piece_at(m.from());
+
         pos.make_move(m);
         state.tt->prefetch(pos.hash());
         state.nodes++;
@@ -406,7 +432,7 @@ Score negamax(Position& pos, Ply depth, Ply ply, Score alpha, Score beta, bool a
 
         if (moves_played == 1)
         {
-            score = neg(negamax<PvNode>(pos, new_depth, ply + 1, neg(beta), neg(alpha), true, state));
+            score = neg(negamax<PvNode>(pos, new_depth, ply + 1, neg(beta), neg(alpha), true, state, ss + 1));
         }
         else
         {
@@ -416,6 +442,7 @@ Score negamax(Position& pos, Ply depth, Ply ply, Score alpha, Score beta, bool a
                 r = lmr_reduction(depth, moves_played);
 
                 if constexpr (PvNode) r -= 1;
+                if (!improving) r += 1;
                 if (m == killer1 || m == killer2) r -= 1;
                 if (gives_check) r -= 1;
 
@@ -424,15 +451,15 @@ Score negamax(Position& pos, Ply depth, Ply ply, Score alpha, Score beta, bool a
 
             const Ply reduced_depth = (r > 0) ? std::max<Ply>(1, new_depth - r) : new_depth;
 
-            score = neg(negamax<false>(pos, reduced_depth, ply + 1, neg(alpha + 1), neg(alpha), true, state));
+            score = neg(negamax<false>(pos, reduced_depth, ply + 1, neg(alpha + 1), neg(alpha), true, state, ss + 1));
 
             if (score > alpha && reduced_depth < new_depth)
-                score = neg(negamax<false>(pos, new_depth, ply + 1, neg(alpha + 1), neg(alpha), true, state));
+                score = neg(negamax<false>(pos, new_depth, ply + 1, neg(alpha + 1), neg(alpha), true, state, ss + 1));
 
             if constexpr (PvNode)
             {
                 if (score > alpha && score < beta)
-                    score = neg(negamax<true>(pos, new_depth, ply + 1, neg(beta), neg(alpha), true, state));
+                    score = neg(negamax<true>(pos, new_depth, ply + 1, neg(beta), neg(alpha), true, state, ss + 1));
             }
         }
 
@@ -496,6 +523,9 @@ RootResult search_root(Position& pos, Ply depth, Score alpha, Score beta, Move p
     }
     if (!in_check && root_static_eval == NO_EVAL) root_static_eval = hce::evaluate(pos);
 
+    SearchStack* ss = state.root_stack();
+    ss->static_eval = in_check ? NO_EVAL : root_static_eval;
+
     MoveList list;
     generate_legal_moves(pos, list, GenType::All);
     if (list.empty()) return RootResult {-INF, Move::NONE, false};
@@ -516,6 +546,9 @@ RootResult search_root(Position& pos, Ply depth, Score alpha, Score beta, Move p
 
     for (Move m = picker.next(); m.is_valid(); m = picker.next())
     {
+        ss->current_move = m;
+        ss->moved_piece = pos.piece_at(m.from());
+
         pos.make_move(m);
         state.tt->prefetch(pos.hash());
         state.nodes++;
@@ -524,12 +557,13 @@ RootResult search_root(Position& pos, Ply depth, Score alpha, Score beta, Move p
         Score score;
         if (moves_played == 1)
         {
-            score = neg(negamax<true>(pos, depth - 1, 1, neg(beta), neg(alpha), true, state));
+            score = neg(negamax<true>(pos, depth - 1, 1, neg(beta), neg(alpha), true, state, ss + 1));
         }
         else
         {
-            score = neg(negamax<false>(pos, depth - 1, 1, neg(alpha + 1), neg(alpha), true, state));
-            if (score > alpha && score < beta) score = neg(negamax<true>(pos, depth - 1, 1, neg(beta), neg(alpha), true, state));
+            score = neg(negamax<false>(pos, depth - 1, 1, neg(alpha + 1), neg(alpha), true, state, ss + 1));
+            if (score > alpha && score < beta)
+                score = neg(negamax<true>(pos, depth - 1, 1, neg(beta), neg(alpha), true, state, ss + 1));
         }
 
         pos.unmake_move(m);

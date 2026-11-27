@@ -15,8 +15,17 @@ inline u64 now_ms()
     return static_cast<u64>(std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count());
 }
 
+struct SearchStack
+{
+    Score static_eval = NO_EVAL;
+    Move current_move = Move::NONE;
+    Piece moved_piece = Piece::NONE;
+};
+
 struct SearchState
 {
+    static constexpr usize STACK_PAD = 4;
+
     u64 nodes = 0;
     u64 start_time = 0;
     u64 hard_time_limit_ms = 1e12;
@@ -27,11 +36,14 @@ struct SearchState
 
     TranspositionTable* tt = nullptr;
     search::History history {};
+    std::array<SearchStack, MAX_PLY + STACK_PAD + 2> stack {};
 
     std::array<std::array<Move, MAX_PLY>, MAX_PLY> pv_table {};
     std::array<i32, MAX_PLY> pv_length {};
 
     Move best_move = Move::NONE;
+
+    [[nodiscard]] SearchStack* root_stack() { return stack.data() + STACK_PAD; }
 
     void update_pv(Ply ply, Move m)
     {
@@ -67,6 +79,7 @@ struct SearchState
     {
         pv_length.fill(0);
         for (auto& row : pv_table) row.fill(Move::NONE);
+        stack.fill(SearchStack {});
         history.clear();
     }
 
@@ -77,7 +90,7 @@ struct SearchState
 
         if (nodes >= max_nodes)
         {
-            if (stop) stop->store(true, std::memory_order_relaxed);
+            stop->store(true, std::memory_order_relaxed);
             return true;
         }
 
@@ -85,7 +98,7 @@ struct SearchState
         {
             if (now_ms() - start_time >= hard_time_limit_ms)
             {
-                if (stop) stop->store(true, std::memory_order_relaxed);
+                stop->store(true, std::memory_order_relaxed);
                 return true;
             }
         }
