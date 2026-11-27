@@ -143,6 +143,11 @@ void uci_loop()
             tt->clear();
             main_state->reset();
         }
+        else if (cmd == "clear")
+        {
+            tt->clear();
+            main_state->reset();
+        }
         else if (cmd == "setoption")
         {
             if (search_thread.joinable())
