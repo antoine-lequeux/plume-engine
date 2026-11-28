@@ -44,6 +44,9 @@ constexpr Score NMP_EVAL_DIVISOR = 200;
 constexpr Ply NMP_MAX_EVAL_REDUCTION = 3;
 constexpr Ply NMP_VERIFICATION_MIN_DEPTH = 12;
 
+// IIR
+constexpr Ply IIR_MIN_DEPTH = 4;
+
 // LMR
 constexpr Ply LMR_MIN_DEPTH = 3;
 constexpr usize LMR_PV_FULL_MOVES = 3;
@@ -227,9 +230,15 @@ Score quiescence(Position& pos, Ply ply, Score alpha, Score beta, SearchState& s
 }
 
 template <bool PvNode, bool SkipRFP = false>
-Score negamax(Position& pos, Ply depth, Ply ply, Score alpha, Score beta, bool allow_null, SearchState& state, SearchStack* ss)
+Score negamax(
+    Position& pos, Ply depth, Ply ply, Score alpha, Score beta, bool allow_null, bool cut_node, SearchState& state,
+    SearchStack* ss
+)
 {
-    if constexpr (!PvNode) __ASSERT__(beta == alpha + 1);
+    if constexpr (PvNode)
+        __ASSERT__(!cut_node);
+    else
+        __ASSERT__(beta == alpha + 1);
 
     if (state.should_stop()) return 0;
 
@@ -323,7 +332,7 @@ Score negamax(Position& pos, Ply depth, Ply ply, Score alpha, Score beta, bool a
                 state.nodes++;
 
                 const Score null_score =
-                    neg(negamax<false>(pos, null_depth, ply + 1, neg(beta), neg(beta - 1), false, state, ss + 1));
+                    neg(negamax<false>(pos, null_depth, ply + 1, neg(beta), neg(beta - 1), false, !cut_node, state, ss + 1));
 
                 pos.unmake_null_move();
 
@@ -336,12 +345,18 @@ Score negamax(Position& pos, Ply depth, Ply ply, Score alpha, Score beta, bool a
                     if (depth < NMP_VERIFICATION_MIN_DEPTH) return clamped_score;
 
                     const Score verify_score =
-                        negamax<false, true>(pos, null_depth, ply, static_cast<Score>(beta - 1), beta, false, state, ss);
+                        negamax<false, true>(pos, null_depth, ply, static_cast<Score>(beta - 1), beta, false, false, state, ss);
                     if (state.should_stop()) return 0;
                     if (verify_score >= beta) return clamped_score;
                 }
             }
         }
+    }
+
+    // Internal iterative reduction (IIR)
+    if constexpr (!SkipRFP)
+    {
+        if (!in_check && (PvNode || cut_node) && depth >= IIR_MIN_DEPTH && tt_move.is_none()) depth -= 1;
     }
 
     if (ply + 1 < MAX_PLY) state.history.killers.clear_ply(ply + 1);
@@ -443,7 +458,9 @@ Score negamax(Position& pos, Ply depth, Ply ply, Score alpha, Score beta, bool a
 
         if (moves_played == 1)
         {
-            score = neg(negamax<PvNode>(pos, new_depth, ply + 1, neg(beta), neg(alpha), true, state, ss + 1));
+            score = neg(
+                negamax<PvNode>(pos, new_depth, ply + 1, neg(beta), neg(alpha), true, PvNode ? false : !cut_node, state, ss + 1)
+            );
         }
         else
         {
@@ -462,15 +479,15 @@ Score negamax(Position& pos, Ply depth, Ply ply, Score alpha, Score beta, bool a
 
             const Ply reduced_depth = (r > 0) ? std::max<Ply>(1, new_depth - r) : new_depth;
 
-            score = neg(negamax<false>(pos, reduced_depth, ply + 1, neg(alpha + 1), neg(alpha), true, state, ss + 1));
+            score = neg(negamax<false>(pos, reduced_depth, ply + 1, neg(alpha + 1), neg(alpha), true, true, state, ss + 1));
 
             if (score > alpha && reduced_depth < new_depth)
-                score = neg(negamax<false>(pos, new_depth, ply + 1, neg(alpha + 1), neg(alpha), true, state, ss + 1));
+                score = neg(negamax<false>(pos, new_depth, ply + 1, neg(alpha + 1), neg(alpha), true, !cut_node, state, ss + 1));
 
             if constexpr (PvNode)
             {
                 if (score > alpha && score < beta)
-                    score = neg(negamax<true>(pos, new_depth, ply + 1, neg(beta), neg(alpha), true, state, ss + 1));
+                    score = neg(negamax<true>(pos, new_depth, ply + 1, neg(beta), neg(alpha), true, false, state, ss + 1));
             }
         }
 
@@ -578,13 +595,13 @@ RootResult search_root(Position& pos, Ply depth, Score alpha, Score beta, Move p
         Score score;
         if (moves_played == 1)
         {
-            score = neg(negamax<true>(pos, depth - 1, 1, neg(beta), neg(alpha), true, state, ss + 1));
+            score = neg(negamax<true>(pos, depth - 1, 1, neg(beta), neg(alpha), true, false, state, ss + 1));
         }
         else
         {
-            score = neg(negamax<false>(pos, depth - 1, 1, neg(alpha + 1), neg(alpha), true, state, ss + 1));
+            score = neg(negamax<false>(pos, depth - 1, 1, neg(alpha + 1), neg(alpha), true, true, state, ss + 1));
             if (score > alpha && score < beta)
-                score = neg(negamax<true>(pos, depth - 1, 1, neg(beta), neg(alpha), true, state, ss + 1));
+                score = neg(negamax<true>(pos, depth - 1, 1, neg(beta), neg(alpha), true, false, state, ss + 1));
         }
 
         pos.unmake_move(m);
