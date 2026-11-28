@@ -190,38 +190,34 @@ Score quiescence(Position& pos, Ply ply, Score alpha, Score beta, SearchState& s
         if (static_eval > alpha) alpha = static_eval;
     }
 
-    MoveList list;
-    generate_legal_moves(pos, list, in_check ? GenType::All : GenType::Captures);
+    MovePicker picker(pos, in_check ? PickerMode::Normal : PickerMode::Quiescence, tt_move, state.history, ply);
+    usize moves_played = 0;
 
-    if (list.empty() && in_check) return static_cast<Score>(ply - MATE_VALUE);
-
-    if (!list.empty())
+    for (Move m = picker.next(); m.is_valid(); m = picker.next())
     {
-        MovePicker picker(pos, list, in_check ? PickerMode::Normal : PickerMode::Quiescence, tt_move, &state.history, ply);
+        pos.make_move(m);
+        state.tt->prefetch(pos.hash());
+        state.nodes++;
+        moves_played++;
 
-        for (Move m = picker.next(); m.is_valid(); m = picker.next())
+        const Score score = neg(quiescence<PvNode>(pos, ply + 1, neg(beta), neg(alpha), state));
+
+        pos.unmake_move(m);
+
+        if (state.should_stop()) return 0;
+
+        if (score > best_score)
         {
-            pos.make_move(m);
-            state.tt->prefetch(pos.hash());
-            state.nodes++;
-
-            const Score score = neg(quiescence<PvNode>(pos, ply + 1, neg(beta), neg(alpha), state));
-
-            pos.unmake_move(m);
-
-            if (state.should_stop()) return 0;
-
-            if (score > best_score)
+            best_score = score;
+            if (score > alpha)
             {
-                best_score = score;
-                if (score > alpha)
-                {
-                    alpha = score;
-                    if (alpha >= beta) break;
-                }
+                alpha = score;
+                if (alpha >= beta) break;
             }
         }
     }
+
+    if (in_check && moves_played == 0) return static_cast<Score>(ply - MATE_VALUE);
 
     return best_score;
 }
@@ -343,18 +339,9 @@ Score negamax(Position& pos, Ply depth, Ply ply, Score alpha, Score beta, bool a
         }
     }
 
-    MoveList list;
-    generate_legal_moves(pos, list, GenType::All);
-
-    if (list.empty())
-    {
-        if (in_check) return static_cast<Score>(ply - MATE_VALUE);
-        return 0;
-    }
-
     if (ply + 1 < MAX_PLY) state.history.killers.clear_ply(ply + 1);
 
-    MovePicker picker(pos, list, PickerMode::Normal, tt_move, &state.history, ply);
+    MovePicker picker(pos, PickerMode::Normal, tt_move, state.history, ply);
 
     Score best_score = -INF;
     Move best_move = Move::NONE;
@@ -371,7 +358,7 @@ Score negamax(Position& pos, Ply depth, Ply ply, Score alpha, Score beta, bool a
     constexpr usize LMR_FULL_MOVES = PvNode ? LMR_PV_FULL_MOVES : LMR_NON_PV_FULL_MOVES;
     bool skip_quiets = false;
 
-    for (Move m = picker.next(); m.is_valid(); m = picker.next())
+    for (Move m = picker.next(skip_quiets); m.is_valid(); m = picker.next(skip_quiets))
     {
         const bool is_quiet = !m.is_tactical();
         const bool push_7th = is_quiet && pos.piece_type_at(m.from()) == PieceType::PAWN &&
@@ -497,6 +484,12 @@ Score negamax(Position& pos, Ply depth, Ply ply, Score alpha, Score beta, bool a
         }
     }
 
+    if (moves_played == 0)
+    {
+        if (in_check) return static_cast<Score>(ply - MATE_VALUE);
+        return 0;
+    }
+
     const Bound bound = (best_score >= beta) ? Bound::LOWER : (PvNode && best_score > orig_alpha) ? Bound::EXACT : Bound::UPPER;
     const Move store_move = (bound == Bound::UPPER) ? Move::NONE : best_move;
     state.tt->store(key, depth, ply, best_score, bound, store_move, static_eval);
@@ -526,13 +519,9 @@ RootResult search_root(Position& pos, Ply depth, Score alpha, Score beta, Move p
     SearchStack* ss = state.root_stack();
     ss->static_eval = in_check ? NO_EVAL : root_static_eval;
 
-    MoveList list;
-    generate_legal_moves(pos, list, GenType::All);
-    if (list.empty()) return RootResult {-INF, Move::NONE, false};
-
     state.history.killers.clear_ply(1);
 
-    MovePicker picker(pos, list, PickerMode::Normal, tt_move, &state.history, 0);
+    MovePicker picker(pos, PickerMode::Normal, tt_move, state.history, 0);
 
     Score best_score = -INF;
     Move best_move = Move::NONE;

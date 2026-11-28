@@ -444,16 +444,18 @@ bool is_pseudo_legal(const Position& pos, Move m)
             if (pos.is_occupied_at(to)) return false;
             if (to == from + up)
             {
+                if (m.flag() == Move::DOUBLE_PUSH) return false;
                 const bool is_promo = (to.rank() == promo_rank);
                 return is_promo == m.is_promotion();
             }
-            if (from.rank() == start_rank && to == from + up * 2) return !pos.is_occupied_at(from + up) && !m.is_promotion();
+            if (from.rank() == start_rank && to == from + up * 2)
+                return m.flag() == Move::DOUBLE_PUSH && !pos.is_occupied_at(from + up);
             return false;
         }
     }
 
-    // Non-pawns cannot make pawn moves
-    if (m.is_promotion() || m.is_en_passant()) return false;
+    // Non-pawns can only make quiet or capture moves (castling was already handled)
+    if (m.flag() != Move::QUIET && m.flag() != Move::CAPTURE) return false;
 
     if (m.is_capture())
     {

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "chess/movegen.hpp"
 #include "chess/movelist.hpp"
 #include "chess/position.hpp"
 #include "eval/eval.hpp"
@@ -25,85 +26,153 @@ class MovePicker
 {
 public:
 
-    MovePicker(
-        const Position& pos, const MoveList& list, PickerMode mode, Move priority_move = Move::NONE,
-        const search::History* history = nullptr, Ply ply = 0
-    )
+    MovePicker(const Position& pos, PickerMode mode, Move tt_move, const search::History& history, Ply ply)
+        : m_pos(pos), m_history(history)
     {
-        const u32 count = static_cast<u32>(list.size());
-
         if (mode == PickerMode::Quiescence)
         {
-            u32 n = 0;
-            for (u32 i = 0; i < count; ++i)
-            {
-                const Move m = list[i];
-                if (!pos.see_ge(m, 0)) continue;
-                const Score s = (m == priority_move) ? BEST_MOVE_SCORE : score_quiescence(pos, m, history);
-                m_keys[n++] = make_key(m, s);
-            }
-            m_size = n;
+            const bool valid_qs_tt = tt_move.is_valid() && tt_move.is_tactical() && !tt_move.is_underpromotion() &&
+                                     is_valid_and_legal(pos, tt_move) && pos.see_ge(tt_move, 0);
+            m_tt_move = valid_qs_tt ? tt_move : Move::NONE;
+            m_stage = valid_qs_tt ? Stage::QS_TT_MOVE : Stage::QS_GEN_CAPTURES;
         }
         else
         {
-            const search::PieceToHistory* cont1 = nullptr;
-            const search::PieceToHistory* cont2 = nullptr;
-
-            if (history)
-            {
-                const Move prev1_move = (pos.game_ply() >= 1) ? pos.state().last_move : Move::NONE;
-                const Piece prev1_piece = (pos.game_ply() >= 1) ? pos.state().moved_piece : Piece::NONE;
-                cont1 = history->get_cont_1(prev1_move, prev1_piece);
-
-                const Move prev2_move = (pos.game_ply() >= 2) ? pos.state_at(pos.game_ply() - 1).last_move : Move::NONE;
-                const Piece prev2_piece = (pos.game_ply() >= 2) ? pos.state_at(pos.game_ply() - 1).moved_piece : Piece::NONE;
-                cont2 = history->get_cont_2(prev2_move, prev2_piece);
-            }
-
-            const Move killer1 = history ? history->killers.primary(ply) : Move::NONE;
-            const Move killer2 = history ? history->killers.secondary(ply) : Move::NONE;
-
-            for (u32 i = 0; i < count; ++i)
-            {
-                const Move m = list[i];
-                m_keys[i] = make_key(m, score_normal(pos, m, priority_move, history, killer1, killer2, cont1, cont2));
-            }
-            m_size = count;
+            const bool valid_tt = tt_move.is_valid() && is_valid_and_legal(pos, tt_move);
+            m_tt_move = valid_tt ? tt_move : Move::NONE;
+            m_killer1 = history.killers.primary(ply);
+            m_killer2 = history.killers.secondary(ply);
+            m_stage = valid_tt ? Stage::TT_MOVE : Stage::GEN_CAPTURES;
         }
     }
 
-    // Best remaining move
-    [[nodiscard]] Move next()
+    // Returns the next highest-priority legal move, or Move::NONE when exhausted
+    [[nodiscard]] Move next(bool skip_quiets = false)
     {
-        if (m_idx == m_size) return Move::NONE;
-
-        u32 best = m_idx;
-        i32 best_key = m_keys[m_idx];
-        for (u32 i = m_idx + 1; i < m_size; ++i)
+        while (true)
         {
-            if (m_keys[i] > best_key)
+            switch (m_stage)
             {
-                best_key = m_keys[i];
-                best = i;
+                // Normal search stages (and qsearch evasions when in check)
+                case Stage::TT_MOVE:
+                    m_stage = Stage::GEN_CAPTURES;
+                    __ASSERT__(m_tt_move.data != 0);
+                    return m_tt_move;
+
+                case Stage::GEN_CAPTURES:
+                    generate_and_score_captures<false>();
+                    m_stage = Stage::GOOD_CAPTURES;
+                    [[fallthrough]];
+
+                case Stage::GOOD_CAPTURES:
+                    while (m_cur < m_end)
+                    {
+                        const i32 key = pick_best();
+                        const Move m = key_move(key);
+
+                        if (!m.is_underpromotion() && m_pos.see_ge(m, 0)) return m;
+
+                        // Stash losing captures and underpromo captures at the tail in descending order
+                        __ASSERT__(m_bad_end > m_end);
+                        m_keys[--m_bad_end] = key;
+                    }
+                    m_stage = skip_quiets ? Stage::BAD_CAPTURES : Stage::KILLER_1;
+                    continue;
+
+                case Stage::KILLER_1:
+                    if (skip_quiets)
+                    {
+                        m_stage = Stage::BAD_CAPTURES;
+                        continue;
+                    }
+                    m_stage = Stage::KILLER_2;
+                    if (m_killer1.is_valid() && m_killer1 != m_tt_move && !m_killer1.is_tactical() &&
+                        is_valid_and_legal(m_pos, m_killer1))
+                        return m_killer1;
+                    [[fallthrough]];
+
+                case Stage::KILLER_2:
+                    if (skip_quiets)
+                    {
+                        m_stage = Stage::BAD_CAPTURES;
+                        continue;
+                    }
+                    m_stage = Stage::GEN_QUIETS;
+                    if (m_killer2.is_valid() && m_killer2 != m_tt_move && m_killer2 != m_killer1 && !m_killer2.is_tactical() &&
+                        is_valid_and_legal(m_pos, m_killer2))
+                        return m_killer2;
+                    [[fallthrough]];
+
+                case Stage::GEN_QUIETS:
+                    if (skip_quiets)
+                    {
+                        m_stage = Stage::BAD_CAPTURES;
+                        continue;
+                    }
+                    generate_and_score_quiets();
+                    m_stage = Stage::QUIETS;
+                    [[fallthrough]];
+
+                case Stage::QUIETS:
+                    if (!skip_quiets && m_cur < m_end) return key_move(pick_best());
+                    m_stage = Stage::BAD_CAPTURES;
+                    [[fallthrough]];
+
+                case Stage::BAD_CAPTURES:
+                    __ASSERT__(m_bad_end <= m_bad_idx && m_bad_idx <= MAX_MOVES);
+                    if (m_bad_idx > m_bad_end) return key_move(m_keys[--m_bad_idx]);
+                    m_stage = Stage::DONE;
+                    return Move::NONE;
+
+                // Quiescence search stages (not in check)
+                case Stage::QS_TT_MOVE:
+                    m_stage = Stage::QS_GEN_CAPTURES;
+                    __ASSERT__(m_tt_move.data != 0);
+                    return m_tt_move;
+
+                case Stage::QS_GEN_CAPTURES:
+                    generate_and_score_captures<true>();
+                    m_stage = Stage::QS_CAPTURES;
+                    [[fallthrough]];
+
+                case Stage::QS_CAPTURES:
+                    while (m_cur < m_end)
+                    {
+                        const Move m = key_move(pick_best());
+                        if (m_pos.see_ge(m, 0)) return m;
+                    }
+                    m_stage = Stage::DONE;
+                    [[fallthrough]];
+
+                case Stage::DONE: return Move::NONE;
             }
         }
-
-        m_keys[best] = m_keys[m_idx];
-        ++m_idx;
-        return key_move(best_key);
     }
 
 private:
 
-    static constexpr Score BEST_MOVE_SCORE = 30000;
-    static constexpr Score GOOD_TACTICAL_BASE = 15000;
-    static constexpr Score KILLER_1_SCORE = 9000;
-    static constexpr Score KILLER_2_SCORE = 8500;
-    static constexpr Score BAD_TACTICAL_BASE = -24000;
+    enum class Stage : u8
+    {
+        TT_MOVE,
+        GEN_CAPTURES,
+        GOOD_CAPTURES,
+        KILLER_1,
+        KILLER_2,
+        GEN_QUIETS,
+        QUIETS,
+        BAD_CAPTURES,
+
+        QS_TT_MOVE,
+        QS_GEN_CAPTURES,
+        QS_CAPTURES,
+
+        DONE,
+    };
+
     static constexpr Score UNDERPROMO_KNIGHT_BASE = -28000;
     static constexpr Score UNDERPROMO_OTHER_BASE = -29500;
-    static constexpr i16 CAPTURE_HISTORY_DIVISOR = 16;
-    static constexpr i16 QUIET_HISTORY_DIVISOR = 8;
+    static constexpr i32 CAPTURE_HISTORY_DIVISOR = 16;
+    static constexpr i32 QUIET_HISTORY_DIVISOR = 8;
 
     [[nodiscard]] static Score mvv_lva(const Position& pos, Move mv)
     {
@@ -114,84 +183,136 @@ private:
         return static_cast<Score>(PIECE_VALUES[victim] * 10 - PIECE_VALUES[attacker]);
     }
 
-    [[nodiscard]] static Score tactical_score(const Position& pos, Move mv)
+    [[nodiscard]] Score score_capture(Move mv) const
     {
-        i32 score = mv.is_capture() ? mvv_lva(pos, mv) : 0;
-        if (mv.is_promotion())
+        if (mv.is_underpromotion())
         {
-            const PieceType promo = mv.promotion_type();
-            if (promo == PieceType::QUEEN)
-                score += 4000;
-            else if (promo == PieceType::KNIGHT)
-                score += 1500;
-            else
-                score -= 2000;
+            const i32 base = (mv.promotion_type() == PieceType::KNIGHT) ? UNDERPROMO_KNIGHT_BASE : UNDERPROMO_OTHER_BASE;
+            const i32 cap_bonus = mv.is_capture() ? (mvv_lva(m_pos, mv) / 10) : 0;
+            return static_cast<Score>(base + cap_bonus);
         }
-        return static_cast<Score>(score);
+
+        i32 score = 0;
+        if (mv.is_capture())
+        {
+            score = mvv_lva(m_pos, mv);
+            const Piece moved = m_pos.piece_at(mv.from());
+            const PieceType victim = mv.is_en_passant() ? PieceType::PAWN : m_pos.piece_type_at(mv.to());
+            score += m_history.capture.get(moved, mv.to(), victim) / CAPTURE_HISTORY_DIVISOR;
+        }
+        if (mv.is_promotion()) score += 4000;
+
+        return static_cast<Score>(std::clamp<i32>(score, -27500, 29000));
     }
 
-    [[nodiscard]] static Score score_quiescence(const Position& pos, Move mv, const search::History* history)
+    template <bool QSearch>
+    void generate_and_score_captures()
     {
-        i32 score = tactical_score(pos, mv);
-        if (mv.is_capture() && history)
+        MoveList list;
+        generate_legal_moves(m_pos, list, GenType::Captures);
+
+        u32 n = 0;
+        const u32 count = static_cast<u32>(list.size());
+        __ASSERT__(count <= MAX_MOVES);
+
+        for (u32 i = 0; i < count; ++i)
         {
-            const Piece moved = pos.piece_at(mv.from());
-            const PieceType victim = mv.is_en_passant() ? PieceType::PAWN : pos.piece_type_at(mv.to());
-            score += history->capture.get(moved, mv.to(), victim) / CAPTURE_HISTORY_DIVISOR;
+            const Move m = list[i];
+            if (m == m_tt_move) continue;
+            if constexpr (QSearch)
+            {
+                if (m.is_underpromotion()) continue;
+            }
+            m_keys[n++] = make_key(m, score_capture(m));
         }
-        return static_cast<Score>(std::clamp<i32>(score, -29000, 29000));
+
+        m_cur = 0;
+        m_end = n;
     }
 
-    [[nodiscard]] static Score score_normal(
-        const Position& pos, Move mv, Move priority_move, const search::History* history, Move killer1, Move killer2,
-        const search::PieceToHistory* cont1, const search::PieceToHistory* cont2
-    )
+    void generate_and_score_quiets()
     {
-        if (mv == priority_move) return BEST_MOVE_SCORE;
+        MoveList list;
+        generate_legal_moves(m_pos, list, GenType::Quiets);
 
-        if (mv.is_tactical())
+        const u32 count = static_cast<u32>(list.size());
+        __ASSERT__(count <= MAX_MOVES);
+
+        const Move prev1_move = (m_pos.game_ply() >= 1) ? m_pos.state().last_move : Move::NONE;
+        const Piece prev1_piece = (m_pos.game_ply() >= 1) ? m_pos.state().moved_piece : Piece::NONE;
+        const search::PieceToHistory* cont1 = m_history.get_cont_1(prev1_move, prev1_piece);
+
+        const Move prev2_move = (m_pos.game_ply() >= 2) ? m_pos.state_at(m_pos.game_ply() - 1).last_move : Move::NONE;
+        const Piece prev2_piece = (m_pos.game_ply() >= 2) ? m_pos.state_at(m_pos.game_ply() - 1).moved_piece : Piece::NONE;
+        const search::PieceToHistory* cont2 = m_history.get_cont_2(prev2_move, prev2_piece);
+
+        const Color us = m_pos.side_to_move();
+        u32 n = 0;
+
+        for (u32 i = 0; i < count; ++i)
         {
-            if (mv.is_promotion() && mv.promotion_type() != PieceType::QUEEN)
+            const Move m = list[i];
+            if (m == m_tt_move || m == m_killer1 || m == m_killer2) continue;
+
+            if (m.is_promotion())
             {
-                const i32 base = (mv.promotion_type() == PieceType::KNIGHT) ? UNDERPROMO_KNIGHT_BASE : UNDERPROMO_OTHER_BASE;
-                const i32 cap_bonus = mv.is_capture() ? (mvv_lva(pos, mv) / 10) : 0;
-                return static_cast<Score>(base + cap_bonus);
+                const Score s = (m.promotion_type() == PieceType::KNIGHT) ? UNDERPROMO_KNIGHT_BASE : UNDERPROMO_OTHER_BASE;
+                m_keys[n++] = make_key(m, s);
+                continue;
             }
 
-            i32 tac = tactical_score(pos, mv);
-            if (mv.is_capture() && history)
-            {
-                const Piece moved = pos.piece_at(mv.from());
-                const PieceType victim = mv.is_en_passant() ? PieceType::PAWN : pos.piece_type_at(mv.to());
-                tac += history->capture.get(moved, mv.to(), victim) / CAPTURE_HISTORY_DIVISOR;
-            }
+            const Square from = m.from();
+            const Square to = m.to();
+            const Piece moved = m_pos.piece_at(from);
 
-            if (pos.see_ge(mv, 0)) return static_cast<Score>(std::min<i32>(GOOD_TACTICAL_BASE + tac, BEST_MOVE_SCORE - 1));
-            return static_cast<Score>(std::clamp<i32>(BAD_TACTICAL_BASE + tac / 2, -27500, -15000));
-        }
-
-        if (mv == killer1) return KILLER_1_SCORE;
-        if (mv == killer2) return KILLER_2_SCORE;
-
-        const Square from = mv.from();
-        const Square to = mv.to();
-        const Color us = pos.side_to_move();
-        const Piece moved = pos.piece_at(from);
-
-        Score history_score = 0;
-        if (history)
-        {
-            i32 sum = history->quiet.get(us, from, to);
+            i32 sum = m_history.quiet.get(us, from, to);
             if (cont1) sum += cont1->get(moved, to);
             if (cont2) sum += cont2->get(moved, to);
-            history_score = static_cast<Score>(sum / QUIET_HISTORY_DIVISOR);
+
+            const i32 score = (sum / QUIET_HISTORY_DIVISOR) + hce::quiet_score(us, moved.piece_type(), from, to);
+            m_keys[n++] = make_key(m, static_cast<Score>(std::clamp<i32>(score, -27500, 29000)));
         }
 
-        const Score pst = hce::quiet_score(us, moved.piece_type(), from, to);
-        return static_cast<Score>(history_score + pst);
+        __ASSERT__(n <= m_bad_end);
+        m_cur = 0;
+        m_end = n;
     }
 
-    std::array<i32, MAX_MOVES> m_keys;
-    u32 m_size;
-    u32 m_idx = 0;
+    // Partial selection sort for the highest-keyed remaining move
+    [[nodiscard]] i32 pick_best()
+    {
+        __ASSERT__(m_cur < m_end);
+        __ASSERT__(m_end <= m_bad_end);
+
+        u32 best = m_cur;
+        i32 best_key = m_keys[m_cur];
+        for (u32 i = m_cur + 1; i < m_end; ++i)
+        {
+            const i32 k = m_keys[i];
+            if (k > best_key)
+            {
+                best_key = k;
+                best = i;
+            }
+        }
+
+        m_keys[best] = m_keys[m_cur++];
+        return best_key;
+    }
+
+    const Position& m_pos;
+    const search::History& m_history;
+
+    Move m_tt_move = Move::NONE;
+    Move m_killer1 = Move::NONE;
+    Move m_killer2 = Move::NONE;
+
+    u32 m_cur = 0;
+    u32 m_end = 0;
+    u32 m_bad_idx = static_cast<u32>(MAX_MOVES);
+    u32 m_bad_end = static_cast<u32>(MAX_MOVES);
+    Stage m_stage = Stage::DONE;
+
+    // Uninitialized (only written up to m_end and down to m_bad_end)
+    alignas(16) std::array<i32, MAX_MOVES> m_keys;
 };

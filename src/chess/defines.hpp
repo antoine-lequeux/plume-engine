@@ -897,6 +897,10 @@ struct Move
 
     [[nodiscard]] constexpr bool is_capture(this Move self) { return (self.data & (CAPTURE << 12)) != 0; }
     [[nodiscard]] constexpr bool is_promotion(this Move self) { return (self.data & (PROMO_KNIGHT << 12)) != 0; }
+    [[nodiscard]] constexpr bool is_underpromotion(this Move self)
+    {
+        return self.is_promotion() && self.promotion_type() != PieceType::QUEEN;
+    }
     [[nodiscard]] constexpr bool is_castle(this Move self) { return self.flag() == KING_CASTLE || self.flag() == QUEEN_CASTLE; }
     [[nodiscard]] constexpr bool is_en_passant(this Move self) { return self.flag() == EN_PASSANT; }
     [[nodiscard]] constexpr bool is_tactical(this Move self) { return self.data >= 0x4000; }
