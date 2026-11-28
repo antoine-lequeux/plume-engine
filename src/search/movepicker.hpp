@@ -49,6 +49,9 @@ public:
         }
     }
 
+    // True when the last returned move came from GOOD_CAPTURES
+    [[nodiscard]] bool in_good_captures() const { return m_stage == Stage::GOOD_CAPTURES; }
+
     // Returns the next highest-priority legal move, or Move::NONE when exhausted
     [[nodiscard]] Move next(bool skip_quiets = false)
     {

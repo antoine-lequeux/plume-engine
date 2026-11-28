@@ -22,6 +22,11 @@ constexpr Ply RFP_MAX_DEPTH = 6;
 constexpr Score RFP_MARGIN_PER_DEPTH = 85;
 constexpr Score RFP_IMPROVING_MARGIN = 50;
 
+// Razoring
+constexpr Ply RAZOR_MAX_DEPTH = 3;
+constexpr Score RAZOR_BASE_MARGIN = 350;
+constexpr Score RAZOR_MARGIN_QUAD = 300;
+
 // FP
 constexpr Ply FP_MAX_DEPTH = 6;
 constexpr Score FP_BASE_MARGIN = 90;
@@ -35,6 +40,24 @@ constexpr Ply LMP_BASE_MOVES = 3;
 // Quiet history pruning
 constexpr Ply HIST_PRUNE_MAX_DEPTH = 4;
 constexpr i32 HIST_PRUNE_MARGIN = 2500;
+
+// Main search SEE pruning
+constexpr Ply SEE_QUIET_MAX_DEPTH = 6;
+constexpr i32 SEE_QUIET_MARGIN = 25;
+constexpr Ply SEE_CAPTURE_MAX_DEPTH = 8;
+constexpr i32 SEE_CAPTURE_MARGIN = 110;
+
+// QSearch delta pruning
+constexpr PieceTypeArray<Score> DELTA_PIECE_VALUES {
+    135,  // PAWN
+    480,  // KNIGHT
+    490,  // BISHOP
+    820,  // ROOK
+    1420, // QUEEN
+    0     // KING
+};
+constexpr Score QS_DELTA_MARGIN = 200;
+constexpr Score QS_BIG_DELTA = DELTA_PIECE_VALUES[PieceType::QUEEN] + 230;
 
 // NMP
 constexpr Ply NMP_MIN_DEPTH = 3;
@@ -193,6 +216,15 @@ Score quiescence(Position& pos, Ply ply, Score alpha, Score beta, SearchState& s
 
         if (static_eval >= beta) return static_eval;
 
+        // Big delta pruning (skip capture generation if even winning a queen cannot raise alpha)
+        if constexpr (!PvNode)
+        {
+            const Bitboard promo_rank = (pos.side_to_move() == Color::WHITE) ? Bitboard::RANK_7 : Bitboard::RANK_2;
+            if (alpha < MATE_THRESHOLD && !(pos.pieces(pos.side_to_move(), PieceType::PAWN) & promo_rank) &&
+                static_eval + QS_BIG_DELTA <= alpha)
+                return static_eval;
+        }
+
         best_score = static_eval;
         if (static_eval > alpha) alpha = static_eval;
     }
@@ -202,6 +234,18 @@ Score quiescence(Position& pos, Ply ply, Score alpha, Score beta, SearchState& s
 
     for (Move m = picker.next(); m.is_valid(); m = picker.next())
     {
+        // Delta pruning
+        if (!in_check && !m.is_promotion() && alpha < MATE_THRESHOLD)
+        {
+            __ASSERT__((m.data & (Move::CAPTURE << 12)) != 0);
+            const PieceType victim = m.is_en_passant() ? PieceType::PAWN : pos.piece_type_at(m.to());
+            const i32 futile_score = static_eval + DELTA_PIECE_VALUES[victim] + QS_DELTA_MARGIN;
+            if (futile_score <= alpha)
+            {
+                best_score = std::max(best_score, static_cast<Score>(futile_score));
+                continue;
+            }
+        }
         pos.make_move(m);
         state.tt->prefetch(pos.hash());
         state.nodes++;
@@ -315,6 +359,15 @@ Score negamax(
                 }
             }
 
+            // Razoring
+            if (depth <= RAZOR_MAX_DEPTH && std::abs(alpha) < MATE_THRESHOLD &&
+                eval + RAZOR_BASE_MARGIN + RAZOR_MARGIN_QUAD * depth * depth <= alpha)
+            {
+                const Score razor_score = quiescence<false>(pos, ply, alpha, beta, state);
+                if (state.should_stop()) return 0;
+                if (razor_score <= alpha) return razor_score;
+            }
+
             // Null move pruning (NMP)
             if (allow_null && depth >= NMP_MIN_DEPTH && eval >= beta && std::abs(beta) < MATE_THRESHOLD &&
                 pos.has_non_pawn_material(pos.side_to_move()))
@@ -395,11 +448,11 @@ Score negamax(
 
         if constexpr (!PvNode)
         {
-            if (is_quiet && !push_7th)
-            {
-                if (skip_quiets) continue;
+            if (is_quiet && !push_7th && skip_quiets) continue;
 
-                if (!in_check && best_score > -MATE_THRESHOLD)
+            if (!in_check && best_score > -MATE_THRESHOLD)
+            {
+                if (is_quiet && !push_7th)
                 {
                     // Late move pruning (LMP)
                     if (depth <= LMP_MAX_DEPTH)
@@ -433,6 +486,14 @@ Score negamax(
                         hist_computed = true;
                         if (hist_score < -HIST_PRUNE_MARGIN * depth) continue;
                     }
+
+                    // Quiet SEE pruning
+                    if (depth <= SEE_QUIET_MAX_DEPTH && !pos.see_ge(m, -SEE_QUIET_MARGIN * depth * depth)) continue;
+                }
+                else if (!is_quiet && !picker.in_good_captures() && depth <= SEE_CAPTURE_MAX_DEPTH)
+                {
+                    // Tactical SEE pruning (bad captures and losing promotions)
+                    if (!pos.see_ge(m, -SEE_CAPTURE_MARGIN * depth)) continue;
                 }
             }
         }
