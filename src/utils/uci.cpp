@@ -139,22 +139,20 @@ void uci_loop()
         }
         else if (cmd == "ucinewgame")
         {
+            stop_search_thread();
             pos = Position::startpos();
             tt->clear();
             main_state->reset();
         }
         else if (cmd == "clear")
         {
+            stop_search_thread();
             tt->clear();
             main_state->reset();
         }
         else if (cmd == "setoption")
         {
-            if (search_thread.joinable())
-            {
-                stop_search = true;
-                search_thread.join();
-            }
+            stop_search_thread();
 
             if (tokens.size() >= 5 && tokens[1] == "name")
             {
@@ -230,11 +228,6 @@ void uci_loop()
         else if (cmd == "d" || cmd == "display")
         {
             pos.display();
-        }
-        else if (cmd == "ucinewgame")
-        {
-            stop_search_thread();
-            tt->clear();
         }
         else if (cmd == "go")
         {
@@ -369,6 +362,7 @@ void uci_loop()
         }
         else if (cmd == "bench")
         {
+            stop_search_thread();
             run_benchmark();
         }
         else if (cmd == "quit")
