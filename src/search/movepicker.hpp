@@ -26,8 +26,11 @@ class MovePicker
 {
 public:
 
-    MovePicker(const Position& pos, PickerMode mode, Move tt_move, const search::History& history, Ply ply)
-        : m_pos(pos), m_history(history)
+    MovePicker(
+        const Position& pos, PickerMode mode, Move tt_move, const search::History& history, Ply ply,
+        const search::ContHistView& cont_hist = {}
+    )
+        : m_pos(pos), m_history(history), m_cont(cont_hist)
     {
         if (mode == PickerMode::Quiescence)
         {
@@ -238,13 +241,9 @@ private:
         const u32 count = static_cast<u32>(list.size());
         __ASSERT__(count <= MAX_MOVES);
 
-        const Move prev1_move = (m_pos.game_ply() >= 1) ? m_pos.state().last_move : Move::NONE;
-        const Piece prev1_piece = (m_pos.game_ply() >= 1) ? m_pos.state().moved_piece : Piece::NONE;
-        const search::PieceToHistory* cont1 = m_history.get_cont_1(prev1_move, prev1_piece);
-
-        const Move prev2_move = (m_pos.game_ply() >= 2) ? m_pos.state_at(m_pos.game_ply() - 1).last_move : Move::NONE;
-        const Piece prev2_piece = (m_pos.game_ply() >= 2) ? m_pos.state_at(m_pos.game_ply() - 1).moved_piece : Piece::NONE;
-        const search::PieceToHistory* cont2 = m_history.get_cont_2(prev2_move, prev2_piece);
+        const search::PieceToHistory* const cont1 = m_cont.c1;
+        const search::PieceToHistory* const cont2 = m_cont.c2;
+        const search::PieceToHistory* const cont4 = m_cont.c4;
 
         const Color us = m_pos.side_to_move();
         u32 n = 0;
@@ -268,6 +267,7 @@ private:
             i32 sum = m_history.quiet.get(us, from, to);
             if (cont1) sum += cont1->get(moved, to);
             if (cont2) sum += cont2->get(moved, to);
+            if (cont4) sum += cont4->get(moved, to);
 
             const i32 score = (sum / QUIET_HISTORY_DIVISOR) + hce::quiet_score(us, moved.piece_type(), from, to);
             m_keys[n++] = make_key(m, static_cast<Score>(std::clamp<i32>(score, -27500, 29000)));
@@ -302,6 +302,7 @@ private:
 
     const Position& m_pos;
     const search::History& m_history;
+    search::ContHistView m_cont {};
 
     Move m_tt_move = Move::NONE;
     Move m_killer1 = Move::NONE;

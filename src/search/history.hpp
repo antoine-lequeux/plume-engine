@@ -66,14 +66,14 @@ struct KillerTable
 
 struct QuietHistory
 {
-    std::array<std::array<std::array<Score, 64>, 64>, 2> table {};
+    ColorArray<SquareArray<SquareArray<Score>>> table {};
 
     [[nodiscard]] Score get(Color us, Square from, Square to) const
     {
         __ASSERT__(us.raw < 2);
         __ASSERT__(from.raw < 64);
         __ASSERT__(to.raw < 64);
-        return table[us.as_index()][from.as_index()][to.as_index()];
+        return table[us][from][to];
     }
 
     void update(Color us, Square from, Square to, Score bonus)
@@ -81,7 +81,7 @@ struct QuietHistory
         __ASSERT__(us.raw < 2);
         __ASSERT__(from.raw < 64);
         __ASSERT__(to.raw < 64);
-        update_history_entry(table[us.as_index()][from.as_index()][to.as_index()], bonus);
+        update_history_entry(table[us][from][to], bonus);
     }
 
     void clear()
@@ -89,44 +89,66 @@ struct QuietHistory
         for (auto& c : table)
             for (auto& f : c) f.fill(0);
     }
+
+    void age()
+    {
+        for (auto& c : table)
+            for (auto& f : c)
+                for (Score& s : f) s = static_cast<Score>(s / 2);
+    }
 };
 
 struct PieceToHistory
 {
-    std::array<std::array<Score, 64>, 12> table {};
+    PieceArray<SquareArray<Score>> table {};
 
     [[nodiscard]] Score get(Piece moved, Square to) const
     {
         __ASSERT__(moved.raw < 12);
         __ASSERT__(to.raw < 64);
-        return table[moved.as_index()][to.as_index()];
+        return table[moved][to];
     }
 
     void update(Piece moved, Square to, Score bonus)
     {
         __ASSERT__(moved.raw < 12);
         __ASSERT__(to.raw < 64);
-        update_history_entry(table[moved.as_index()][to.as_index()], bonus);
+        update_history_entry(table[moved][to], bonus);
     }
 
     void clear()
     {
         for (auto& row : table) row.fill(0);
     }
+
+    void age()
+    {
+        for (auto& row : table)
+            for (Score& s : row) s = static_cast<Score>(s / 2);
+    }
+
+    [[nodiscard]] constexpr bool operator==(const PieceToHistory&) const = default;
 };
 
-using ContinuationHistory = std::array<std::array<PieceToHistory, 64>, 12>;
+using ContinuationHistory = PieceArray<SquareArray<PieceToHistory>>;
+
+struct ContHistView
+{
+    PieceToHistory* c1 = nullptr;
+    PieceToHistory* c2 = nullptr;
+    PieceToHistory* c4 = nullptr;
+};
 
 struct CaptureHistory
 {
-    std::array<std::array<std::array<Score, 6>, 64>, 12> table {};
+    PieceArray<SquareArray<PieceTypeArray<Score>>> table {};
 
     [[nodiscard]] Score get(Piece moved, Square to, PieceType victim) const
     {
         __ASSERT__(moved.raw < 12);
         __ASSERT__(to.raw < 64);
         __ASSERT__(victim.raw < 6);
-        return table[moved.as_index()][to.as_index()][victim.as_index()];
+        return table[moved][to][victim];
     }
 
     void update(Piece moved, Square to, PieceType victim, Score bonus)
@@ -134,7 +156,7 @@ struct CaptureHistory
         __ASSERT__(moved.raw < 12);
         __ASSERT__(to.raw < 64);
         __ASSERT__(victim.raw < 6);
-        update_history_entry(table[moved.as_index()][to.as_index()][victim.as_index()], bonus);
+        update_history_entry(table[moved][to][victim], bonus);
     }
 
     void clear()
@@ -142,58 +164,55 @@ struct CaptureHistory
         for (auto& p : table)
             for (auto& s : p) s.fill(0);
     }
+
+    void age()
+    {
+        for (auto& p : table)
+            for (auto& s : p)
+                for (Score& v : s) v = static_cast<Score>(v / 2);
+    }
 };
 
 struct History
 {
     KillerTable killers {};
     QuietHistory quiet {};
-    ContinuationHistory cont_1 {};
-    ContinuationHistory cont_2 {};
+    ContinuationHistory cont {};
     CaptureHistory capture {};
 
     void clear()
     {
         killers.clear();
         quiet.clear();
-        for (auto& p : cont_1)
-            for (auto& s : p) s.clear();
-        for (auto& p : cont_2)
+        for (auto& p : cont)
             for (auto& s : p) s.clear();
         capture.clear();
     }
 
     void clear_killers() { killers.clear(); }
 
-    [[nodiscard]] const PieceToHistory* get_cont_1(Move prev_move, Piece prev_piece) const
+    void age()
     {
-        if (prev_move.is_valid() && prev_piece.raw < 12 && prev_move.to().raw < 64)
-            return &cont_1[prev_piece.as_index()][prev_move.to().as_index()];
+        quiet.age();
+        for (auto& p : cont)
+            for (auto& s : p) s.age();
+        capture.age();
+    }
+
+    [[nodiscard]] PieceToHistory* get_cont_entry(Piece moved, Square to)
+    {
+        __ASSERT__(moved.raw < 12);
+        __ASSERT__(to.raw < 64);
+        return &cont[moved][to];
+    }
+
+    [[nodiscard]] PieceToHistory* get_cont_entry(Move prev_move, Piece prev_piece)
+    {
+        if (prev_move.is_valid() && prev_piece.raw < 12 && prev_move.to().raw < 64) return &cont[prev_piece][prev_move.to()];
         return nullptr;
     }
 
-    [[nodiscard]] PieceToHistory* get_cont_1(Move prev_move, Piece prev_piece)
-    {
-        if (prev_move.is_valid() && prev_piece.raw < 12 && prev_move.to().raw < 64)
-            return &cont_1[prev_piece.as_index()][prev_move.to().as_index()];
-        return nullptr;
-    }
-
-    [[nodiscard]] const PieceToHistory* get_cont_2(Move prev_move, Piece prev_piece) const
-    {
-        if (prev_move.is_valid() && prev_piece.raw < 12 && prev_move.to().raw < 64)
-            return &cont_2[prev_piece.as_index()][prev_move.to().as_index()];
-        return nullptr;
-    }
-
-    [[nodiscard]] PieceToHistory* get_cont_2(Move prev_move, Piece prev_piece)
-    {
-        if (prev_move.is_valid() && prev_piece.raw < 12 && prev_move.to().raw < 64)
-            return &cont_2[prev_piece.as_index()][prev_move.to().as_index()];
-        return nullptr;
-    }
-
-    [[nodiscard]] i32 get_quiet_score(const Position& pos, Move m) const
+    [[nodiscard]] i32 get_quiet_score(const Position& pos, Move m, const ContHistView& ch) const
     {
         const Color us = pos.side_to_move();
         const Square from = m.from();
@@ -201,41 +220,29 @@ struct History
         const Piece moved = pos.piece_at(from);
 
         i32 sum = quiet.get(us, from, to);
-
-        if (pos.game_ply() >= 1)
-        {
-            if (const PieceToHistory* c1 = get_cont_1(pos.state().last_move, pos.state().moved_piece)) sum += c1->get(moved, to);
-        }
-
-        if (pos.game_ply() >= 2)
-        {
-            const StateInfo& prev2 = pos.state_at(pos.game_ply() - 1);
-            if (const PieceToHistory* c2 = get_cont_2(prev2.last_move, prev2.moved_piece)) sum += c2->get(moved, to);
-        }
+        if (ch.c1) sum += ch.c1->get(moved, to);
+        if (ch.c2) sum += ch.c2->get(moved, to);
+        if (ch.c4) sum += ch.c4->get(moved, to);
 
         return sum;
     }
 
-    void
-    update_quiet_cutoff(const Position& pos, Ply ply, Move cutoff_move, const Move* quiets_tried, usize quiets_count, Score bonus)
+    void update_quiet_cutoff(
+        const Position& pos, Ply ply, const ContHistView& ch, Move cutoff_move, const Move* quiets_tried, usize quiets_count,
+        Score bonus
+    )
     {
         killers.update(ply, cutoff_move);
 
         const Color us = pos.side_to_move();
         const Piece moved = pos.piece_at(cutoff_move.from());
-
-        const Move prev1_move = (pos.game_ply() >= 1) ? pos.state().last_move : Move::NONE;
-        const Piece prev1_piece = (pos.game_ply() >= 1) ? pos.state().moved_piece : Piece::NONE;
-        PieceToHistory* c1 = get_cont_1(prev1_move, prev1_piece);
-
-        const Move prev2_move = (pos.game_ply() >= 2) ? pos.state_at(pos.game_ply() - 1).last_move : Move::NONE;
-        const Piece prev2_piece = (pos.game_ply() >= 2) ? pos.state_at(pos.game_ply() - 1).moved_piece : Piece::NONE;
-        PieceToHistory* c2 = get_cont_2(prev2_move, prev2_piece);
+        const Square to = cutoff_move.to();
 
         // Reward cutoff move
-        quiet.update(us, cutoff_move.from(), cutoff_move.to(), bonus);
-        if (c1) c1->update(moved, cutoff_move.to(), bonus);
-        if (c2) c2->update(moved, cutoff_move.to(), bonus);
+        quiet.update(us, cutoff_move.from(), to, bonus);
+        if (ch.c1) ch.c1->update(moved, to, bonus);
+        if (ch.c2) ch.c2->update(moved, to, bonus);
+        if (ch.c4) ch.c4->update(moved, to, bonus);
 
         // Penalize quiet moves that were tried and failed to cutoff
         const Score malus = static_cast<Score>(-bonus);
@@ -243,9 +250,11 @@ struct History
         {
             const Move qm = quiets_tried[i];
             const Piece q_moved = pos.piece_at(qm.from());
-            quiet.update(us, qm.from(), qm.to(), malus);
-            if (c1) c1->update(q_moved, qm.to(), malus);
-            if (c2) c2->update(q_moved, qm.to(), malus);
+            const Square q_to = qm.to();
+            quiet.update(us, qm.from(), q_to, malus);
+            if (ch.c1) ch.c1->update(q_moved, q_to, malus);
+            if (ch.c2) ch.c2->update(q_moved, q_to, malus);
+            if (ch.c4) ch.c4->update(q_moved, q_to, malus);
         }
     }
 

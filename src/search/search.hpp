@@ -20,6 +20,7 @@ struct SearchStack
     Score static_eval = NO_EVAL;
     Move current_move = Move::NONE;
     Piece moved_piece = Piece::NONE;
+    search::PieceToHistory* cont_hist = nullptr;
 };
 
 struct SearchState
@@ -75,12 +76,23 @@ struct SearchState
         }
     }
 
+    // Full game reset
     void reset()
     {
         pv_length.fill(0);
         for (auto& row : pv_table) row.fill(Move::NONE);
         stack.fill(SearchStack {});
         history.clear();
+    }
+
+    // Preparation for a new search
+    void prepare_search()
+    {
+        pv_length.fill(0);
+        for (auto& row : pv_table) row.fill(Move::NONE);
+        stack.fill(SearchStack {});
+        history.clear_killers();
+        history.age();
     }
 
     [[nodiscard]] bool should_stop()

@@ -592,13 +592,13 @@ struct TypedArray
     [[nodiscard]] constexpr T& operator[](IndexType idx)
     {
         __ASSERT__(idx.raw < N);
-        return data[idx.raw];
+        return data[idx.as_index()];
     }
 
     [[nodiscard]] constexpr const T& operator[](IndexType idx) const
     {
         __ASSERT__(idx.raw < N);
-        return data[idx.raw];
+        return data[idx.as_index()];
     }
 
     [[nodiscard]] constexpr auto begin() { return data.begin(); }

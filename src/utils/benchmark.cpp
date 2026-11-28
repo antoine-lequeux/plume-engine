@@ -84,6 +84,7 @@ void run_benchmark()
     for (const auto& test_pos : POSITIONS)
     {
         tt->clear();
+        main_state->reset();
         stop_search = false;
         Position pos = Position::from_fen(test_pos.fen).value();
         const u64 true_search_time = pgo ? (THINK_TIME_MS * 3) / (i / 5 + 1) : THINK_TIME_MS;

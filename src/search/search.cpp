@@ -32,6 +32,10 @@ constexpr Score FP_IMPROVING_MARGIN = 40;
 constexpr Ply LMP_MAX_DEPTH = 7;
 constexpr Ply LMP_BASE_MOVES = 3;
 
+// Quiet history pruning
+constexpr Ply HIST_PRUNE_MAX_DEPTH = 4;
+constexpr i32 HIST_PRUNE_MARGIN = 2500;
+
 // NMP
 constexpr Ply NMP_MIN_DEPTH = 3;
 constexpr Ply NMP_BASE_REDUCTION = 3;
@@ -312,6 +316,7 @@ Score negamax(Position& pos, Ply depth, Ply ply, Score alpha, Score beta, bool a
 
                 ss->current_move = Move::NONE;
                 ss->moved_piece = Piece::NONE;
+                ss->cont_hist = nullptr;
 
                 pos.make_null_move();
                 state.tt->prefetch(pos.hash());
@@ -341,7 +346,13 @@ Score negamax(Position& pos, Ply depth, Ply ply, Score alpha, Score beta, bool a
 
     if (ply + 1 < MAX_PLY) state.history.killers.clear_ply(ply + 1);
 
-    MovePicker picker(pos, PickerMode::Normal, tt_move, state.history, ply);
+    const search::ContHistView cont_hist {
+        (ss - 1)->cont_hist,
+        (ss - 2)->cont_hist,
+        (ss - 4)->cont_hist,
+    };
+
+    MovePicker picker(pos, PickerMode::Normal, tt_move, state.history, ply, cont_hist);
 
     Score best_score = -INF;
     Move best_move = Move::NONE;
@@ -363,6 +374,9 @@ Score negamax(Position& pos, Ply depth, Ply ply, Score alpha, Score beta, bool a
         const bool is_quiet = !m.is_tactical();
         const bool push_7th = is_quiet && pos.piece_type_at(m.from()) == PieceType::PAWN &&
                               m.to().rank().relative_to(pos.side_to_move()) == Rank::R7;
+
+        i32 hist_score = 0;
+        bool hist_computed = false;
 
         if constexpr (!PvNode)
         {
@@ -396,6 +410,14 @@ Score negamax(Position& pos, Ply depth, Ply ply, Score alpha, Score beta, bool a
                             continue;
                         }
                     }
+
+                    // Quiet history pruning
+                    if (depth <= HIST_PRUNE_MAX_DEPTH && m != killer1 && m != killer2)
+                    {
+                        hist_score = state.history.get_quiet_score(pos, m, cont_hist);
+                        hist_computed = true;
+                        if (hist_score < -HIST_PRUNE_MARGIN * depth) continue;
+                    }
                 }
             }
         }
@@ -403,10 +425,12 @@ Score negamax(Position& pos, Ply depth, Ply ply, Score alpha, Score beta, bool a
         moves_played++;
 
         const bool can_lmr = depth >= LMR_MIN_DEPTH && moves_played > LMR_FULL_MOVES && is_quiet && !in_check && !push_7th;
-        const i32 hist_score = can_lmr ? state.history.get_quiet_score(pos, m) : 0;
+        if (can_lmr && !hist_computed) hist_score = state.history.get_quiet_score(pos, m, cont_hist);
 
+        const Piece moved = pos.piece_at(m.from());
         ss->current_move = m;
-        ss->moved_piece = pos.piece_at(m.from());
+        ss->moved_piece = moved;
+        ss->cont_hist = state.history.get_cont_entry(moved, m.to());
 
         pos.make_move(m);
         state.tt->prefetch(pos.hash());
@@ -466,7 +490,7 @@ Score negamax(Position& pos, Ply depth, Ply ply, Score alpha, Score beta, bool a
                 {
                     const Score bonus = search::history_bonus(depth);
                     if (!m.is_tactical())
-                        state.history.update_quiet_cutoff(pos, ply, m, quiets_tried.data(), quiets_count, bonus);
+                        state.history.update_quiet_cutoff(pos, ply, cont_hist, m, quiets_tried.data(), quiets_count, bonus);
                     else if (m.is_capture())
                         state.history.update_capture_cutoff(pos, m, captures_tried.data(), captures_count, bonus);
                     break;
@@ -521,7 +545,13 @@ RootResult search_root(Position& pos, Ply depth, Score alpha, Score beta, Move p
 
     state.history.killers.clear_ply(1);
 
-    MovePicker picker(pos, PickerMode::Normal, tt_move, state.history, 0);
+    const search::ContHistView cont_hist {
+        (ss - 1)->cont_hist,
+        (ss - 2)->cont_hist,
+        (ss - 4)->cont_hist,
+    };
+
+    MovePicker picker(pos, PickerMode::Normal, tt_move, state.history, 0, cont_hist);
 
     Score best_score = -INF;
     Move best_move = Move::NONE;
@@ -535,8 +565,10 @@ RootResult search_root(Position& pos, Ply depth, Score alpha, Score beta, Move p
 
     for (Move m = picker.next(); m.is_valid(); m = picker.next())
     {
+        const Piece moved = pos.piece_at(m.from());
         ss->current_move = m;
-        ss->moved_piece = pos.piece_at(m.from());
+        ss->moved_piece = moved;
+        ss->cont_hist = state.history.get_cont_entry(moved, m.to());
 
         pos.make_move(m);
         state.tt->prefetch(pos.hash());
@@ -572,7 +604,7 @@ RootResult search_root(Position& pos, Ply depth, Score alpha, Score beta, Move p
                 {
                     const Score bonus = search::history_bonus(depth);
                     if (!m.is_tactical())
-                        state.history.update_quiet_cutoff(pos, 0, m, quiets_tried.data(), quiets_count, bonus);
+                        state.history.update_quiet_cutoff(pos, 0, cont_hist, m, quiets_tried.data(), quiets_count, bonus);
                     else if (m.is_capture())
                         state.history.update_capture_cutoff(pos, m, captures_tried.data(), captures_count, bonus);
                     break;
@@ -612,8 +644,21 @@ Ply launch_search(
     state->soft_time_limit_ms = soft_limit_ms;
     state->max_nodes = max_nodes;
     state->check_mask = (hard_limit_ms < 500) ? 511 : 1023;
-    state->reset();
+    state->prepare_search();
     state->tt->new_search();
+
+    // Seed pre-root stack entries from recent game history for continuation history
+    SearchStack* root_ss = state->root_stack();
+    for (usize k = 1; k <= SearchState::STACK_PAD; ++k)
+    {
+        if (pos.game_ply() >= k)
+        {
+            const StateInfo& st = pos.state_at(static_cast<usize>(pos.game_ply()) - (k - 1));
+            (root_ss - k)->current_move = st.last_move;
+            (root_ss - k)->moved_piece = st.moved_piece;
+            (root_ss - k)->cont_hist = state->history.get_cont_entry(st.last_move, st.moved_piece);
+        }
+    }
 
     MoveList root_moves;
     generate_legal_moves(pos, root_moves, GenType::All);
