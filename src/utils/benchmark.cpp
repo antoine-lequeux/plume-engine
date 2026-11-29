@@ -110,9 +110,14 @@ void run_benchmark()
     if (!pgo)
     {
         std::println("PASSED: {}/{}", n_passed, NB_POSITIONS);
-        std::println("FAILED:");
-        for (auto failed : failed_pos)
-            std::println("  {} (expected {}, got {})", POSITIONS[failed.first].fen, POSITIONS[failed.first].move, failed.second);
+        if (failed_pos.size() > 0)
+        {
+            std::println("FAILED:");
+            for (auto failed : failed_pos)
+                std::println(
+                    "  {} (expected {}, got {})", POSITIONS[failed.first].fen, POSITIONS[failed.first].move, failed.second
+                );
+        }
     }
 }
 
