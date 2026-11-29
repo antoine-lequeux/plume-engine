@@ -70,6 +70,11 @@ constexpr Ply NMP_VERIFICATION_MIN_DEPTH = 12;
 // IIR
 constexpr Ply IIR_MIN_DEPTH = 4;
 
+// Aspiration windows
+constexpr Ply ASP_MIN_DEPTH = 8;
+constexpr i32 ASP_INIT_DELTA = 25;
+constexpr i32 ASP_MAX_DELTA = 1000;
+
 // LMR
 constexpr Ply LMR_MIN_DEPTH = 3;
 constexpr usize LMR_PV_FULL_MOVES = 3;
@@ -663,6 +668,7 @@ Score negamax(
 
 RootResult search_root(Position& pos, Ply depth, Score alpha, Score beta, Move prev_best, SearchState& state)
 {
+    __ASSERT__(alpha < beta);
     state.clear_pv(0);
 
     const Score orig_alpha = alpha;
@@ -810,24 +816,61 @@ Ply launch_search(
     }
 
     Move best_move = root_moves[0];
+    state->best_move = best_move;
+    Score prev_score = 0;
     Ply highest_depth = 0;
 
     for (Ply depth = 1; depth <= max_depth; ++depth)
     {
-        const Move prev_best = (depth > 1) ? best_move : Move::NONE;
-        const RootResult res = search_root(pos, depth, -INF, INF, prev_best, *state);
+        Score alpha = -INF;
+        Score beta = INF;
+        i32 delta = ASP_INIT_DELTA;
+
+        if (depth >= ASP_MIN_DEPTH && std::abs(prev_score) < MATE_THRESHOLD - 100)
+        {
+            alpha = static_cast<Score>(std::max(prev_score - delta, -INF));
+            beta = static_cast<Score>(std::min<i32>(prev_score + delta, INF));
+        }
+
+        Move iter_best = (depth > 1) ? best_move : Move::NONE;
+        RootResult res {};
+        while (true)
+        {
+            res = search_root(pos, depth, alpha, beta, iter_best, *state);
+
+            if (!res.completed) break;
+
+            if (res.score <= alpha && alpha > -INF)
+            {
+                beta = static_cast<Score>((alpha + beta) / 2);
+                alpha =
+                    (delta >= ASP_MAX_DELTA) ? static_cast<Score>(-INF) : static_cast<Score>(std::max<i32>(alpha - delta, -INF));
+                delta += delta / 2;
+            }
+            else if (res.score >= beta && beta < INF)
+            {
+                if (res.best_move.is_valid()) iter_best = res.best_move;
+                beta = (delta >= ASP_MAX_DELTA) ? static_cast<Score>(INF) : static_cast<Score>(std::min<i32>(beta + delta, INF));
+                delta += delta / 2;
+            }
+            else
+            {
+                break;
+            }
+        }
 
         if (res.completed || (depth == 1 && res.best_move.is_valid()))
         {
-            best_move = res.best_move;
+            if (res.best_move.is_valid()) best_move = res.best_move;
             const Score score = res.score;
+            prev_score = score;
 
             if (state->pv_table[0][0] != best_move)
             {
                 state->pv_table[0][0] = best_move;
                 state->pv_length[0] = 1;
             }
-            state->best_move = state->pv_table[0][0];
+            state->best_move = best_move;
 
             if (!silent) print_search_info(pos, depth, score, *state);
             highest_depth = depth;
