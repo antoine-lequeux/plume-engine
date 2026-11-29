@@ -75,28 +75,52 @@ constexpr Ply LMR_MIN_DEPTH = 3;
 constexpr usize LMR_PV_FULL_MOVES = 3;
 constexpr usize LMR_NON_PV_FULL_MOVES = 1;
 constexpr usize LMR_TABLE_SIZE = 64;
-constexpr f64 LMR_BASE = 0.75;
-constexpr f64 LMR_DIVISOR = 2.25;
-constexpr i32 LMR_HISTORY_DIVISOR = 8192;
+constexpr f64 LMR_QUIET_BASE = 0.75;
+constexpr f64 LMR_QUIET_DIVISOR = 2.25;
+constexpr f64 LMR_CAPTURE_BASE = 0.25;
+constexpr f64 LMR_CAPTURE_DIVISOR = 3.50;
+constexpr i32 LMR_QUIET_HIST_DIVISOR = 8192;
+constexpr i32 LMR_CAPTURE_HIST_DIVISOR = 6144;
 
-const auto LMR_TABLE = [] {
+const auto LMR_QUIET_TABLE = [] {
     std::array<std::array<Ply, LMR_TABLE_SIZE>, LMR_TABLE_SIZE> table {};
     for (usize d = 1; d < LMR_TABLE_SIZE; ++d)
     {
         for (usize m = 1; m < LMR_TABLE_SIZE; ++m)
         {
-            const f64 r = LMR_BASE + (std::log(static_cast<f64>(d)) * std::log(static_cast<f64>(m))) / LMR_DIVISOR;
+            const f64 r = LMR_QUIET_BASE + (std::log(static_cast<f64>(d)) * std::log(static_cast<f64>(m))) / LMR_QUIET_DIVISOR;
             table[d][m] = static_cast<Ply>(r);
         }
     }
     return table;
 }();
 
-[[nodiscard]] inline Ply lmr_reduction(Ply depth, usize moves_played)
+const auto LMR_CAPTURE_TABLE = [] {
+    std::array<std::array<Ply, LMR_TABLE_SIZE>, LMR_TABLE_SIZE> table {};
+    for (usize d = 1; d < LMR_TABLE_SIZE; ++d)
+    {
+        for (usize m = 1; m < LMR_TABLE_SIZE; ++m)
+        {
+            const f64 r =
+                LMR_CAPTURE_BASE + (std::log(static_cast<f64>(d)) * std::log(static_cast<f64>(m))) / LMR_CAPTURE_DIVISOR;
+            table[d][m] = static_cast<Ply>(r);
+        }
+    }
+    return table;
+}();
+
+[[nodiscard]] inline Ply lmr_quiet_reduction(Ply depth, usize moves_played)
 {
     const usize d = std::clamp<usize>(static_cast<usize>(depth), 1, LMR_TABLE_SIZE - 1);
     const usize m = std::clamp<usize>(moves_played, 1, LMR_TABLE_SIZE - 1);
-    return LMR_TABLE[d][m];
+    return LMR_QUIET_TABLE[d][m];
+}
+
+[[nodiscard]] inline Ply lmr_capture_reduction(Ply depth, usize moves_played)
+{
+    const usize d = std::clamp<usize>(static_cast<usize>(depth), 1, LMR_TABLE_SIZE - 1);
+    const usize m = std::clamp<usize>(moves_played, 1, LMR_TABLE_SIZE - 1);
+    return LMR_CAPTURE_TABLE[d][m];
 }
 
 struct RootResult
@@ -434,6 +458,7 @@ Score negamax(
 
     const Move killer1 = state.history.killers.primary(ply);
     const Move killer2 = state.history.killers.secondary(ply);
+    const bool tt_capture = picker.tt_move().is_capture();
     constexpr usize LMR_FULL_MOVES = PvNode ? LMR_PV_FULL_MOVES : LMR_NON_PV_FULL_MOVES;
     bool skip_quiets = false;
 
@@ -466,7 +491,7 @@ Score negamax(
                     }
 
                     // Futility pruning (FP)
-                    const Ply lmr_depth = std::max<Ply>(0, depth - lmr_reduction(depth, moves_played + 1));
+                    const Ply lmr_depth = std::max<Ply>(0, depth - lmr_quiet_reduction(depth, moves_played + 1));
                     if (lmr_depth <= FP_MAX_DEPTH)
                     {
                         const Score fp_margin = static_cast<Score>(
@@ -500,10 +525,26 @@ Score negamax(
 
         moves_played++;
 
-        const bool can_lmr = depth >= LMR_MIN_DEPTH && moves_played > LMR_FULL_MOVES && is_quiet && !in_check && !push_7th;
-        if (can_lmr && !hist_computed) hist_score = state.history.get_quiet_score(pos, m, cont_hist);
+        const bool is_capture = m.is_capture();
+        const bool can_lmr = depth >= LMR_MIN_DEPTH && moves_played > LMR_FULL_MOVES && !in_check && !push_7th &&
+                             (is_quiet || (!PvNode && is_capture && !m.is_promotion()));
 
         const Piece moved = pos.piece_at(m.from());
+        i32 cap_hist = 0;
+        if (can_lmr)
+        {
+            if (is_quiet)
+            {
+                if (!hist_computed) hist_score = state.history.get_quiet_score(pos, m, cont_hist);
+            }
+            else
+            {
+                const PieceType victim = m.is_en_passant() ? PieceType::PAWN : pos.piece_type_at(m.to());
+                cap_hist = state.history.capture.get(moved, m.to(), victim);
+            }
+        }
+        const bool is_good_capture = is_capture && picker.in_good_captures();
+
         ss->current_move = m;
         ss->moved_piece = moved;
         ss->cont_hist = state.history.get_cont_entry(moved, m.to());
@@ -528,14 +569,35 @@ Score negamax(
             Ply r = 0;
             if (can_lmr && extension == 0)
             {
-                r = lmr_reduction(depth, moves_played);
+                if (is_quiet)
+                {
+                    r = lmr_quiet_reduction(depth, moves_played);
 
-                if constexpr (PvNode) r -= 1;
-                if (!improving) r += 1;
-                if (m == killer1 || m == killer2) r -= 1;
-                if (gives_check) r -= 1;
+                    if constexpr (PvNode) r -= 1;
+                    if (!improving) r += 1;
+                    if (cut_node) r += 1;
+                    if (tt_capture) r += 1;
+                    if (m == killer1 || m == killer2) r -= 1;
+                    if (gives_check) r -= 1;
 
-                r -= hist_score / LMR_HISTORY_DIVISOR;
+                    r -= hist_score / LMR_QUIET_HIST_DIVISOR;
+                }
+                else if constexpr (!PvNode)
+                {
+                    if (!gives_check)
+                    {
+                        r = lmr_capture_reduction(depth, moves_played);
+
+                        if (!is_good_capture)
+                        {
+                            r += 1;
+                            if (cut_node) r += 1;
+                        }
+                        if (!improving) r += 1;
+
+                        r -= cap_hist / LMR_CAPTURE_HIST_DIVISOR;
+                    }
+                }
             }
 
             const Ply reduced_depth = (r > 0) ? std::max<Ply>(1, new_depth - r) : new_depth;

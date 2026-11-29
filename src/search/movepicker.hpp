@@ -52,6 +52,9 @@ public:
     // True when the last returned move came from GOOD_CAPTURES
     [[nodiscard]] bool in_good_captures() const { return m_stage == Stage::GOOD_CAPTURES; }
 
+    // Legal TT move validated during construction, or Move::NONE if absent or illegal
+    [[nodiscard]] Move tt_move() const { return m_tt_move; }
+
     // Returns the next highest-priority legal move, or Move::NONE when exhausted
     [[nodiscard]] Move next(bool skip_quiets = false)
     {
