@@ -323,9 +323,13 @@ Score negamax(
 
     const Score orig_alpha = alpha;
     const u64 key = pos.hash();
+    const Move excluded = ss->excluded_move;
+    const bool in_singular = excluded.is_valid();
+
+    if (!in_singular) ss->double_extensions = (ss - 1)->double_extensions;
 
     TTEntry entry;
-    const bool tt_hit = state.tt->probe(key, ply, entry);
+    const bool tt_hit = !in_singular && state.tt->probe(key, ply, entry);
     Move tt_move = Move::NONE;
     Score static_eval = NO_EVAL;
 
@@ -352,7 +356,10 @@ Score negamax(
 
     if (!in_check)
     {
-        if (static_eval == NO_EVAL) static_eval = hce::evaluate(pos);
+        if (in_singular)
+            static_eval = ss->static_eval;
+        else if (static_eval == NO_EVAL)
+            static_eval = hce::evaluate(pos);
         ss->static_eval = static_eval;
 
         if ((ss - 2)->static_eval != NO_EVAL)
@@ -375,7 +382,7 @@ Score negamax(
 
     if constexpr (!PvNode)
     {
-        if (!in_check)
+        if (!in_check && !in_singular)
         {
             // Reverse futility pruning (RFP)
             if constexpr (!SkipRFP)
@@ -438,7 +445,7 @@ Score negamax(
     // Internal iterative reduction (IIR)
     if constexpr (!SkipRFP)
     {
-        if (!in_check && (PvNode || cut_node) && depth >= IIR_MIN_DEPTH && tt_move.is_none()) depth -= 1;
+        if (!in_check && !in_singular && (PvNode || cut_node) && depth >= IIR_MIN_DEPTH && tt_move.is_none()) depth -= 1;
     }
 
     if (ply + 1 < MAX_PLY) state.history.killers.clear_ply(ply + 1);
@@ -469,6 +476,8 @@ Score negamax(
 
     for (Move m = picker.next(skip_quiets); m.is_valid(); m = picker.next(skip_quiets))
     {
+        if (m == excluded) continue;
+
         const bool is_quiet = !m.is_tactical();
         const bool push_7th = is_quiet && pos.piece_type_at(m.from()) == PieceType::PAWN &&
                               m.to().rank().relative_to(pos.side_to_move()) == Rank::R7;
@@ -528,6 +537,52 @@ Score negamax(
             }
         }
 
+        // Singular/double/negative extensions and multi-cut
+        Ply extension = 0;
+        const bool can_extend = ply < state.root_depth * 2 && ply < MAX_PLY - 2;
+        if (!in_singular && depth >= SE_MIN_DEPTH && m == picker.tt_move() && tt_hit && can_extend && entry.depth >= depth - 3 &&
+            entry.bound() != Bound::UPPER && std::abs(entry.score) < MATE_THRESHOLD)
+        {
+            const Score singular_beta = static_cast<Score>(std::max<i32>(entry.score - SE_MARGIN_MULT * depth, -MATE_THRESHOLD));
+            const Ply singular_depth = (depth - 1) / 2;
+
+            ss->excluded_move = m;
+            const Score singular_score = negamax<false>(
+                pos, singular_depth, ply, static_cast<Score>(singular_beta - 1), singular_beta, false, cut_node, state, ss
+            );
+            ss->excluded_move = Move::NONE;
+
+            if (state.should_stop()) return 0;
+
+            if (singular_score < singular_beta)
+            {
+                extension = 1;
+
+                // Double extension on strongly singular quiet non-PV moves
+                if (!PvNode && !tt_capture && singular_score < singular_beta - SE_DOUBLE_MARGIN &&
+                    ss->double_extensions <= SE_MAX_DOUBLE_EXT)
+                {
+                    extension = 2;
+                    ss->double_extensions = (ss - 1)->double_extensions + 1;
+                }
+            }
+            else if (singular_beta >= beta)
+            {
+                // Multi-cut (an alternative move also beats beta)
+                return singular_beta;
+            }
+            else if (entry.score >= beta)
+            {
+                // Negative extension (TT move is not singular and position likely fails high)
+                extension = -2;
+            }
+            else if (cut_node)
+            {
+                // Negative extension on expected cut-node when TT move is not singular
+                extension = -1;
+            }
+        }
+
         moves_played++;
 
         const bool is_capture = m.is_capture();
@@ -550,6 +605,8 @@ Score negamax(
         }
         const bool is_good_capture = is_capture && picker.in_good_captures();
 
+        __ASSERT__((ss + 1)->excluded_move.data == 0);
+
         ss->current_move = m;
         ss->moved_piece = moved;
         ss->cont_hist = state.history.get_cont_entry(moved, m.to());
@@ -559,7 +616,8 @@ Score negamax(
         state.nodes++;
 
         const bool gives_check = pos.is_in_check();
-        const Ply extension = (ply < MAX_PLY / 2 && (push_7th || (gives_check && (PvNode || moves_played == 1)))) ? 1 : 0;
+        if (extension == 0 && can_extend && (push_7th || (depth < SE_MIN_DEPTH && gives_check && (PvNode || moves_played == 1))))
+            extension = 1;
         const Ply new_depth = depth - 1 + extension;
         Score score;
 
@@ -655,13 +713,18 @@ Score negamax(
 
     if (moves_played == 0)
     {
-        if (in_check) return static_cast<Score>(ply - MATE_VALUE);
-        return 0;
+        if (in_singular) return alpha;
+        return in_check ? static_cast<Score>(ply - MATE_VALUE) : 0;
     }
 
-    const Bound bound = (best_score >= beta) ? Bound::LOWER : (PvNode && best_score > orig_alpha) ? Bound::EXACT : Bound::UPPER;
-    const Move store_move = (bound == Bound::UPPER) ? Move::NONE : best_move;
-    state.tt->store(key, depth, ply, best_score, bound, store_move, static_eval);
+    if (!in_singular)
+    {
+        const Bound bound = (best_score >= beta)                  ? Bound::LOWER
+                            : (PvNode && best_score > orig_alpha) ? Bound::EXACT
+                                                                  : Bound::UPPER;
+        const Move store_move = (bound == Bound::UPPER) ? Move::NONE : best_move;
+        state.tt->store(key, depth, ply, best_score, bound, store_move, static_eval);
+    }
 
     return best_score;
 }
@@ -688,6 +751,8 @@ RootResult search_root(Position& pos, Ply depth, Score alpha, Score beta, Move p
 
     SearchStack* ss = state.root_stack();
     ss->static_eval = in_check ? NO_EVAL : root_static_eval;
+    ss->excluded_move = Move::NONE;
+    ss->double_extensions = 0;
 
     state.history.killers.clear_ply(1);
 
@@ -712,6 +777,8 @@ RootResult search_root(Position& pos, Ply depth, Score alpha, Score beta, Move p
     for (Move m = picker.next(); m.is_valid(); m = picker.next())
     {
         const Piece moved = pos.piece_at(m.from());
+        __ASSERT__((ss + 1)->excluded_move.data == 0);
+
         ss->current_move = m;
         ss->moved_piece = moved;
         ss->cont_hist = state.history.get_cont_entry(moved, m.to());
@@ -822,6 +889,7 @@ Ply launch_search(
 
     for (Ply depth = 1; depth <= max_depth; ++depth)
     {
+        state->root_depth = depth;
         Score alpha = -INF;
         Score beta = INF;
         i32 delta = ASP_INIT_DELTA;

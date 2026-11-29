@@ -19,8 +19,10 @@ struct SearchStack
 {
     Score static_eval = NO_EVAL;
     Move current_move = Move::NONE;
+    Move excluded_move = Move::NONE;
     Piece moved_piece = Piece::NONE;
     search::PieceToHistory* cont_hist = nullptr;
+    i32 double_extensions = 0;
 };
 
 struct SearchState
@@ -43,6 +45,7 @@ struct SearchState
     std::array<i32, MAX_PLY> pv_length {};
 
     Move best_move = Move::NONE;
+    Ply root_depth = 0;
 
     [[nodiscard]] SearchStack* root_stack() { return stack.data() + STACK_PAD; }
 
