@@ -6,9 +6,9 @@
 #include "eval/eval.hpp"
 #include "movepicker.hpp"
 #include "tt.hpp"
+#include "tune.hpp"
 
 #include <algorithm>
-#include <cmath>
 #include <cstdlib>
 #include <format>
 #include <print>
@@ -17,116 +17,7 @@
 namespace
 {
 
-// RFP
-constexpr Ply RFP_MAX_DEPTH = 6;
-constexpr Score RFP_MARGIN_PER_DEPTH = 85;
-constexpr Score RFP_IMPROVING_MARGIN = 50;
-
-// Razoring
-constexpr Ply RAZOR_MAX_DEPTH = 3;
-constexpr Score RAZOR_BASE_MARGIN = 350;
-constexpr Score RAZOR_MARGIN_QUAD = 300;
-
-// FP
-constexpr Ply FP_MAX_DEPTH = 6;
-constexpr Score FP_BASE_MARGIN = 90;
-constexpr Score FP_MARGIN_PER_DEPTH = 80;
-constexpr Score FP_IMPROVING_MARGIN = 40;
-
-// LMP
-constexpr Ply LMP_MAX_DEPTH = 7;
-constexpr Ply LMP_BASE_MOVES = 3;
-
-// Quiet history pruning
-constexpr Ply HIST_PRUNE_MAX_DEPTH = 4;
-constexpr i32 HIST_PRUNE_MARGIN = 2500;
-
-// Main search SEE pruning
-constexpr Ply SEE_QUIET_MAX_DEPTH = 6;
-constexpr i32 SEE_QUIET_MARGIN = 25;
-constexpr Ply SEE_CAPTURE_MAX_DEPTH = 8;
-constexpr i32 SEE_CAPTURE_MARGIN = 110;
-
-// QSearch delta pruning
-constexpr PieceTypeArray<Score> DELTA_PIECE_VALUES {
-    135,  // PAWN
-    480,  // KNIGHT
-    490,  // BISHOP
-    820,  // ROOK
-    1420, // QUEEN
-    0     // KING
-};
-constexpr Score QS_DELTA_MARGIN = 200;
-constexpr Score QS_BIG_DELTA = DELTA_PIECE_VALUES[PieceType::QUEEN] + 230;
-
-// NMP
-constexpr Ply NMP_MIN_DEPTH = 3;
-constexpr Ply NMP_BASE_REDUCTION = 3;
-constexpr Ply NMP_DEPTH_DIVISOR = 3;
-constexpr Score NMP_EVAL_DIVISOR = 200;
-constexpr Ply NMP_MAX_EVAL_REDUCTION = 3;
-constexpr Ply NMP_VERIFICATION_MIN_DEPTH = 12;
-
-// IIR
-constexpr Ply IIR_MIN_DEPTH = 4;
-
-// Aspiration windows
-constexpr Ply ASP_MIN_DEPTH = 8;
-constexpr i32 ASP_INIT_DELTA = 25;
-constexpr i32 ASP_MAX_DELTA = 1000;
-
-// LMR
-constexpr Ply LMR_MIN_DEPTH = 3;
-constexpr usize LMR_PV_FULL_MOVES = 3;
-constexpr usize LMR_NON_PV_FULL_MOVES = 1;
-constexpr usize LMR_TABLE_SIZE = 64;
-constexpr f64 LMR_QUIET_BASE = 0.75;
-constexpr f64 LMR_QUIET_DIVISOR = 2.25;
-constexpr f64 LMR_CAPTURE_BASE = 0.25;
-constexpr f64 LMR_CAPTURE_DIVISOR = 3.50;
-constexpr i32 LMR_QUIET_HIST_DIVISOR = 8192;
-constexpr i32 LMR_CAPTURE_HIST_DIVISOR = 6144;
-
-const auto LMR_QUIET_TABLE = [] {
-    std::array<std::array<Ply, LMR_TABLE_SIZE>, LMR_TABLE_SIZE> table {};
-    for (usize d = 1; d < LMR_TABLE_SIZE; ++d)
-    {
-        for (usize m = 1; m < LMR_TABLE_SIZE; ++m)
-        {
-            const f64 r = LMR_QUIET_BASE + (std::log(static_cast<f64>(d)) * std::log(static_cast<f64>(m))) / LMR_QUIET_DIVISOR;
-            table[d][m] = static_cast<Ply>(r);
-        }
-    }
-    return table;
-}();
-
-const auto LMR_CAPTURE_TABLE = [] {
-    std::array<std::array<Ply, LMR_TABLE_SIZE>, LMR_TABLE_SIZE> table {};
-    for (usize d = 1; d < LMR_TABLE_SIZE; ++d)
-    {
-        for (usize m = 1; m < LMR_TABLE_SIZE; ++m)
-        {
-            const f64 r =
-                LMR_CAPTURE_BASE + (std::log(static_cast<f64>(d)) * std::log(static_cast<f64>(m))) / LMR_CAPTURE_DIVISOR;
-            table[d][m] = static_cast<Ply>(r);
-        }
-    }
-    return table;
-}();
-
-[[nodiscard]] inline Ply lmr_quiet_reduction(Ply depth, usize moves_played)
-{
-    const usize d = std::clamp<usize>(static_cast<usize>(depth), 1, LMR_TABLE_SIZE - 1);
-    const usize m = std::clamp<usize>(moves_played, 1, LMR_TABLE_SIZE - 1);
-    return LMR_QUIET_TABLE[d][m];
-}
-
-[[nodiscard]] inline Ply lmr_capture_reduction(Ply depth, usize moves_played)
-{
-    const usize d = std::clamp<usize>(static_cast<usize>(depth), 1, LMR_TABLE_SIZE - 1);
-    const usize m = std::clamp<usize>(moves_played, 1, LMR_TABLE_SIZE - 1);
-    return LMR_CAPTURE_TABLE[d][m];
-}
+using namespace tune;
 
 struct RootResult
 {
@@ -471,7 +362,7 @@ Score negamax(
     const Move killer1 = state.history.killers.primary(ply);
     const Move killer2 = state.history.killers.secondary(ply);
     const bool tt_capture = picker.tt_move().is_capture();
-    constexpr usize LMR_FULL_MOVES = PvNode ? LMR_PV_FULL_MOVES : LMR_NON_PV_FULL_MOVES;
+    const usize lmr_full_moves = static_cast<usize>(PvNode ? LMR_PV_FULL_MOVES : LMR_NON_PV_FULL_MOVES);
     bool skip_quiets = false;
 
     for (Move m = picker.next(skip_quiets); m.is_valid(); m = picker.next(skip_quiets))
@@ -586,7 +477,7 @@ Score negamax(
         moves_played++;
 
         const bool is_capture = m.is_capture();
-        const bool can_lmr = depth >= LMR_MIN_DEPTH && moves_played > LMR_FULL_MOVES && !in_check && !push_7th &&
+        const bool can_lmr = depth >= LMR_MIN_DEPTH && moves_played > lmr_full_moves && !in_check && !push_7th &&
                              (is_quiet || (!PvNode && is_capture && !m.is_promotion()));
 
         const Piece moved = pos.piece_at(m.from());

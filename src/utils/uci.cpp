@@ -5,6 +5,10 @@
 #include "eval/eval.hpp"
 #include "search/search.hpp"
 
+#ifdef TUNING
+    #include "search/tune.hpp"
+#endif
+
 #include <chrono>
 #include <iostream>
 #include <iterator>
@@ -128,11 +132,22 @@ void uci_loop()
 
         if (cmd == "uci")
         {
-            std::println("id name Plume 2.12");
+            std::println("id name Plume 2.13");
             std::println("id author Antoine Lequeux");
             std::println("option name Hash type spin default 64 min 1 max 65536");
+#ifdef TUNING
+            for (const auto& param : tune::tunable_registry())
+            {
+                std::cout << "option name " << param.name << " type spin default " << *param.ptr << " min " << param.min
+                          << " max " << param.max << "\n";
+            }
+#endif
             std::println("uciok");
         }
+#ifdef TUNING
+        else if (cmd == "json")
+            tune::print_config_json();
+#endif
         else if (cmd == "isready")
         {
             std::println("readyok");
@@ -160,6 +175,25 @@ void uci_loop()
                 {
                     if (auto res = get_integer_safe(tokens[4], usize {1}, usize {65536})) main_state->tt->resize(res.value());
                 }
+#ifdef TUNING
+                else if (tokens[3] == "value")
+                {
+                    for (auto& param : tune::tunable_registry())
+                    {
+                        if (tokens[2] == param.name)
+                        {
+                            if (auto res = get_integer_safe(tokens[4], param.min, param.max))
+                            {
+                                *param.ptr = res.value();
+                                if (tokens[2] == "LMR_QUIET_BASE" || tokens[2] == "LMR_QUIET_DIVISOR" ||
+                                    tokens[2] == "LMR_CAPTURE_BASE" || tokens[2] == "LMR_CAPTURE_DIVISOR")
+                                    tune::update_lmr_tables();
+                            }
+                            break;
+                        }
+                    }
+                }
+#endif
             }
         }
         else if (cmd == "position")
