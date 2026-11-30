@@ -783,6 +783,8 @@ RootResult search_root(Position& pos, Ply depth, Score alpha, Score beta, Move p
         ss->moved_piece = moved;
         ss->cont_hist = state.history.get_cont_entry(moved, m.to());
 
+        const u64 nodes_before = state.nodes;
+
         pos.make_move(m);
         state.tt->prefetch(pos.hash());
         state.nodes++;
@@ -801,6 +803,8 @@ RootResult search_root(Position& pos, Ply depth, Score alpha, Score beta, Move p
         }
 
         pos.unmake_move(m);
+
+        state.root_nodes[m.from().as_index()][m.to().as_index()] += state.nodes - nodes_before;
 
         if (state.should_stop()) return RootResult {best_score, best_move, false};
 
@@ -848,7 +852,8 @@ RootResult search_root(Position& pos, Ply depth, Score alpha, Score beta, Move p
 } // namespace
 
 Ply launch_search(
-    Position pos, Ply max_depth, u64 hard_limit_ms, u64 soft_limit_ms, u64 max_nodes, SearchState* state, bool silent
+    Position pos, Ply max_depth, u64 hard_limit_ms, u64 soft_limit_ms, u64 max_nodes, SearchState* state, bool silent,
+    bool use_time_mgmt
 )
 {
     state->nodes = 0;
@@ -882,9 +887,12 @@ Ply launch_search(
         return 0;
     }
 
+    constexpr std::array<f64, 11> STABILITY_SCALE {1.35, 1.20, 1.08, 1.00, 0.94, 0.89, 0.85, 0.82, 0.79, 0.77, 0.75};
+
     Move best_move = root_moves[0];
     state->best_move = best_move;
     Score prev_score = 0;
+    i32 best_move_stability = 0;
     Ply highest_depth = 0;
 
     for (Ply depth = 1; depth <= max_depth; ++depth)
@@ -910,7 +918,7 @@ Ply launch_search(
 
             if (res.score <= alpha && alpha > -INF)
             {
-                beta = static_cast<Score>((alpha + beta) / 2);
+                beta = static_cast<Score>((static_cast<i32>(alpha) + static_cast<i32>(beta)) / 2);
                 alpha =
                     (delta >= ASP_MAX_DELTA) ? static_cast<Score>(-INF) : static_cast<Score>(std::max<i32>(alpha - delta, -INF));
                 delta += delta / 2;
@@ -929,9 +937,20 @@ Ply launch_search(
 
         if (res.completed || (depth == 1 && res.best_move.is_valid()))
         {
+            const Move prev_iter_best = best_move;
+            const Score prev_iter_score = prev_score;
+
             if (res.best_move.is_valid()) best_move = res.best_move;
             const Score score = res.score;
             prev_score = score;
+
+            if (depth > 1)
+            {
+                if (best_move == prev_iter_best)
+                    best_move_stability = std::min(best_move_stability + 1, 10);
+                else
+                    best_move_stability = 0;
+            }
 
             if (state->pv_table[0][0] != best_move)
             {
@@ -951,8 +970,41 @@ Ply launch_search(
 
             if (!res.completed) break;
 
-            const u64 elapsed = now_ms() - state->start_time;
-            if (state->should_stop() || elapsed >= soft_limit_ms) break;
+            // Only in real games
+            if (use_time_mgmt)
+            {
+                // When there's one legal move, we let the engine create a real PV before stopping
+                if (root_moves.size() == 1 && depth >= 4) break;
+
+                u64 effective_soft_limit = soft_limit_ms;
+                if (depth >= 7)
+                {
+                    const u64 best_nodes = state->root_nodes[best_move.from().as_index()][best_move.to().as_index()];
+                    const f64 node_frac = static_cast<f64>(best_nodes) / static_cast<f64>(std::max<u64>(1, state->nodes));
+                    const f64 node_scale = (1.50 - node_frac) * 1.35;
+
+                    const f64 stability_scale = STABILITY_SCALE[static_cast<usize>(best_move_stability)];
+
+                    f64 score_scale = 1.0;
+                    if (std::abs(score) < MATE_THRESHOLD && std::abs(prev_iter_score) < MATE_THRESHOLD)
+                    {
+                        const i32 score_drop = static_cast<i32>(prev_iter_score) - static_cast<i32>(score);
+                        if (score_drop > 0) score_scale = std::clamp(1.0 + static_cast<f64>(score_drop) / 150.0, 1.0, 1.60);
+                    }
+
+                    const f64 total_scale = std::clamp(node_scale * stability_scale * score_scale, 0.45, 2.50);
+                    effective_soft_limit = static_cast<u64>(static_cast<f64>(soft_limit_ms) * total_scale);
+                    effective_soft_limit = std::min(effective_soft_limit, hard_limit_ms);
+                }
+
+                const u64 elapsed = now_ms() - state->start_time;
+                if (state->should_stop() || elapsed >= effective_soft_limit) break;
+            }
+            else
+            {
+                const u64 elapsed = now_ms() - state->start_time;
+                if (state->should_stop() || elapsed >= soft_limit_ms) break;
+            }
         }
         else
         {

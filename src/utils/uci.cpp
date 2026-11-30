@@ -128,7 +128,7 @@ void uci_loop()
 
         if (cmd == "uci")
         {
-            std::println("id name Plume 2.11");
+            std::println("id name Plume 2.12");
             std::println("id author Antoine Lequeux");
             std::println("option name Hash type spin default 64 min 1 max 65536");
             std::println("uciok");
@@ -241,7 +241,11 @@ void uci_loop()
 
             i64 wtime = -1, btime = -1;
             u64 winc = 0, binc = 0;
+            i64 movestogo = -1;
 
+            bool has_depth = false;
+            bool has_nodes = false;
+            bool is_infinite = false;
             bool skip_search = false;
 
             for (usize i = 1; i < tokens.size(); ++i)
@@ -260,17 +264,27 @@ void uci_loop()
                     skip_search = true;
                     break;
                 }
+                else if (tok == "infinite")
+                {
+                    is_infinite = true;
+                }
                 else if (tok == "depth" && i + 1 < tokens.size())
                 {
                     if (auto res = get_integer_safe(tokens[++i], i32 {1}, i32 {64}))
+                    {
                         max_depth = *res;
+                        has_depth = true;
+                    }
                     else
                         skip_search = true;
                 }
                 else if (tok == "nodes" && i + 1 < tokens.size())
                 {
                     if (auto res = get_integer_safe(tokens[++i], u64 {1}, std::numeric_limits<u64>::max()))
+                    {
                         max_nodes = *res;
+                        has_nodes = true;
+                    }
                     else
                         skip_search = true;
                 }
@@ -302,6 +316,13 @@ void uci_loop()
                     else
                         skip_search = true;
                 }
+                else if (tok == "movestogo" && i + 1 < tokens.size())
+                {
+                    if (auto res = get_integer_safe(tokens[++i], i64 {1}, i64 {10'000}))
+                        movestogo = *res;
+                    else
+                        skip_search = true;
+                }
                 else if (tok == "movetime" && i + 1 < tokens.size())
                 {
                     if (auto res = get_integer_safe(tokens[++i], u64 {1}, std::numeric_limits<u64>::max()))
@@ -318,6 +339,7 @@ void uci_loop()
 
             i64 hard_limit_ms = INF_TIME_MS;
             i64 soft_limit_ms = INF_TIME_MS;
+            bool use_time_mgmt = false;
 
             if (move_time_ms > 0)
             {
@@ -325,35 +347,46 @@ void uci_loop()
                 hard_limit_ms = safe_move_time;
                 soft_limit_ms = safe_move_time;
             }
-            else
+            else if (!has_depth && !has_nodes && !is_infinite)
             {
                 const i64 our_time_raw = (pos.side_to_move() == Color::WHITE) ? wtime : btime;
                 const u64 our_inc = (pos.side_to_move() == Color::WHITE) ? winc : binc;
 
                 if (our_time_raw >= 0)
                 {
+                    use_time_mgmt = true;
                     const u64 usable_time = static_cast<u64>(std::max<i64>(1, our_time_raw - MOVE_OVERHEAD_MS));
+                    const u64 inc_bonus = (usable_time > our_inc * 2) ? ((our_inc * 3) / 4) : (our_inc / 2);
 
-                    // Expected remaining moves
-                    const u64 est_moves_to_go = std::max<u64>(20, 40 - std::min<u64>(pos.game_ply() / 2, 20));
+                    if (movestogo > 0)
+                    {
+                        const u64 base = (usable_time / static_cast<u64>(movestogo + 1)) + inc_bonus;
+                        const u64 max_soft = std::max<u64>(1, (usable_time * 55) / 100);
+                        soft_limit_ms = static_cast<i64>(std::clamp<u64>((base * 75) / 100, 1, max_soft));
 
-                    // Allocate base time and cap increment contribution when very low on time
-                    const u64 inc_bonus = (usable_time > our_inc * 2) ? (our_inc * 3 / 4) : (our_inc / 2);
-                    const u64 base = (usable_time / est_moves_to_go) + inc_bonus;
+                        const u64 max_hard = std::max<u64>(1, (usable_time * 75) / 100);
+                        hard_limit_ms = static_cast<i64>(std::clamp<u64>(base * 3, static_cast<u64>(soft_limit_ms), max_hard));
+                    }
+                    else
+                    {
+                        // Expected remaining moves (40 in opening, 20 in middlegame/endgame)
+                        const u64 est_moves_to_go = std::max<u64>(20, 40 - std::min<u64>(pos.game_ply() / 2, 14));
+                        const u64 base = (usable_time / est_moves_to_go) + inc_bonus;
 
-                    // Soft limit: target duration to start a new iterative deepening depth
-                    const u64 max_soft = std::max<u64>(1, (usable_time * 50) / 100);
-                    soft_limit_ms = static_cast<i64>(std::clamp<u64>(base, 1, max_soft));
+                        // Neutral soft target
+                        const u64 max_soft = std::max<u64>(1, (usable_time * 40) / 100);
+                        soft_limit_ms = static_cast<i64>(std::clamp<u64>((base * 70) / 100, 1, max_soft));
 
-                    // Hard limit: abort mid-search when reached
-                    const u64 max_hard = std::max<u64>(1, (usable_time * 75) / 100);
-                    hard_limit_ms = static_cast<i64>(std::clamp<u64>(base * 3, 1, max_hard));
+                        // Hard ceiling to abort mid-search
+                        const u64 max_hard = std::max<u64>(1, (usable_time * 65) / 100);
+                        hard_limit_ms = static_cast<i64>(std::clamp<u64>(base * 3, static_cast<u64>(soft_limit_ms), max_hard));
+                    }
                 }
             }
 
             search_thread = std::thread(
                 launch_search, pos, max_depth, static_cast<u64>(hard_limit_ms), static_cast<u64>(soft_limit_ms), max_nodes,
-                main_state.get(), false
+                main_state.get(), false, use_time_mgmt
             );
         }
         else if (cmd == "stop")

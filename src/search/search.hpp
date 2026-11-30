@@ -43,6 +43,7 @@ struct SearchState
 
     std::array<std::array<Move, MAX_PLY>, MAX_PLY> pv_table {};
     std::array<i32, MAX_PLY> pv_length {};
+    std::array<std::array<u64, 64>, 64> root_nodes {};
 
     Move best_move = Move::NONE;
     Ply root_depth = 0;
@@ -84,6 +85,7 @@ struct SearchState
     {
         pv_length.fill(0);
         for (auto& row : pv_table) row.fill(Move::NONE);
+        for (auto& row : root_nodes) row.fill(0);
         stack.fill(SearchStack {});
         history.clear();
     }
@@ -93,6 +95,7 @@ struct SearchState
     {
         pv_length.fill(0);
         for (auto& row : pv_table) row.fill(Move::NONE);
+        for (auto& row : root_nodes) row.fill(0);
         stack.fill(SearchStack {});
         history.clear_killers();
         history.age();
@@ -123,5 +126,5 @@ struct SearchState
 
 Ply launch_search(
     Position pos, Ply max_depth, u64 hard_time_limit_ms, u64 soft_time_limit_ms, u64 max_nodes, SearchState* state,
-    bool silent = false
+    bool silent = false, bool use_time_mgmt = false
 );
