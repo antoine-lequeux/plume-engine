@@ -74,6 +74,8 @@ target_sources(plume PRIVATE
     src/search/tt.cpp
     src/utils/uci.cpp
     src/utils/benchmark.cpp
+    src/eval/network.cpp
+    src/eval/nnue.cpp
 )
 
 # Allow #embed and #include to resolve relative to project root and src/

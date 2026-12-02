@@ -3,7 +3,7 @@
 #include "chess/defines.hpp"
 #include "chess/movegen.hpp"
 #include "chess/position.hpp"
-#include "eval/eval.hpp"
+#include "eval/nnue.hpp"
 #include "movepicker.hpp"
 #include "tt.hpp"
 #include "tune.hpp"
@@ -104,7 +104,7 @@ Score quiescence(Position& pos, Ply ply, Score alpha, Score beta, SearchState& s
 {
     if (state.should_stop()) return 0;
     if (pos.is_draw()) return 0;
-    if (ply >= MAX_PLY) return hce::evaluate(pos);
+    if (ply >= MAX_PLY) return nnue::evaluate(pos);
 
     const u64 key = pos.hash();
 
@@ -132,7 +132,7 @@ Score quiescence(Position& pos, Ply ply, Score alpha, Score beta, SearchState& s
 
     if (!in_check)
     {
-        if (static_eval == NO_EVAL) static_eval = hce::evaluate(pos);
+        if (static_eval == NO_EVAL) static_eval = nnue::evaluate(pos);
 
         if (static_eval >= beta) return static_eval;
 
@@ -209,7 +209,7 @@ Score negamax(
     if constexpr (PvNode) state.clear_pv(ply);
 
     if (pos.is_draw()) return 0;
-    if (ply >= MAX_PLY) return hce::evaluate(pos);
+    if (ply >= MAX_PLY) return nnue::evaluate(pos);
     if (depth <= 0) return quiescence<PvNode>(pos, ply, alpha, beta, state);
 
     const Score orig_alpha = alpha;
@@ -250,7 +250,7 @@ Score negamax(
         if (in_singular)
             static_eval = ss->static_eval;
         else if (static_eval == NO_EVAL)
-            static_eval = hce::evaluate(pos);
+            static_eval = nnue::evaluate(pos);
         ss->static_eval = static_eval;
 
         if ((ss - 2)->static_eval != NO_EVAL)
@@ -638,7 +638,7 @@ RootResult search_root(Position& pos, Ply depth, Score alpha, Score beta, Move p
         root_static_eval = entry.static_eval;
         if (tt_move.is_none()) tt_move = entry.move;
     }
-    if (!in_check && root_static_eval == NO_EVAL) root_static_eval = hce::evaluate(pos);
+    if (!in_check && root_static_eval == NO_EVAL) root_static_eval = nnue::evaluate(pos);
 
     SearchStack* ss = state.root_stack();
     ss->static_eval = in_check ? NO_EVAL : root_static_eval;
@@ -903,7 +903,21 @@ Ply launch_search(
         }
     }
 
-    if (!silent) std::println("bestmove {}", best_move);
+    if (!silent)
+    {
+        std::println("bestmove {}", best_move);
+
+        std::println(
+            "evals: {}, refreshes: {}, steps: {}, rows: {}", g_stats.evals, g_stats.refreshes, g_stats.steps, g_stats.rows
+        );
+
+        const f64 total = static_cast<f64>(g_t.acc + g_t.l1 + g_t.pair + g_t.tail);
+        std::println(
+            "acc: {:.2f}%, l1: {:.2f}%, pair: {:.2f}%, tail: {:.2f}%", 100.0 * static_cast<f64>(g_t.acc) / total,
+            100.0 * static_cast<f64>(g_t.l1) / total, 100.0 * static_cast<f64>(g_t.pair) / total,
+            100.0 * static_cast<f64>(g_t.tail) / total
+        );
+    }
 
     return highest_depth;
 }
