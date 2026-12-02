@@ -20,6 +20,8 @@ struct StateInfo
     Square ep_square = Square::NONE;
     Piece captured_piece = Piece::NONE;
     u8 halfmove_clock = 0;
+    Move last_move = Move::NONE;
+    Piece moved_piece = Piece::NONE;
 };
 
 class Position

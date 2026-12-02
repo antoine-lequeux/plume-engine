@@ -210,6 +210,8 @@ void Position::make_move(Move m)
 
     next.ep_square = Square::NONE;
     next.captured_piece = Piece::NONE;
+    next.last_move = m;
+    next.moved_piece = moved;
     const CastlingRights new_cr = prev.castling_rights & castling_mask(from) & castling_mask(to);
     next.castling_rights = new_cr;
     next.halfmove_clock = (pt == PieceType::PAWN || m.is_capture()) ? 0 : static_cast<u8>(prev.halfmove_clock + 1);
