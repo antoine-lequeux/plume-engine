@@ -454,7 +454,6 @@ Score negamax(
                     ss->double_extensions <= SE_MAX_DOUBLE_EXT)
                 {
                     extension = 2;
-                    ss->double_extensions = (ss - 1)->double_extensions + 1;
                 }
             }
             else if (singular_beta >= beta)
@@ -498,6 +497,7 @@ Score negamax(
 
         __ASSERT__((ss + 1)->excluded_move.data == 0);
 
+        if (!in_singular) ss->double_extensions = (ss - 1)->double_extensions + (extension == 2 ? 1 : 0);
         ss->current_move = m;
         ss->moved_piece = moved;
         ss->cont_hist = state.history.get_cont_entry(moved, m.to());
