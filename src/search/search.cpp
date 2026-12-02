@@ -134,7 +134,11 @@ Score quiescence(Position& pos, Ply ply, Score alpha, Score beta, SearchState& s
     {
         if (static_eval == NO_EVAL) static_eval = nnue::evaluate(pos);
 
-        if (static_eval >= beta) return static_eval;
+        if (static_eval >= beta)
+        {
+            if (!tt_hit) state.tt->store(key, 0, ply, static_eval, Bound::LOWER, Move::NONE, static_eval);
+            return static_eval;
+        }
 
         // Big delta pruning (skip capture generation if even winning a queen cannot raise alpha)
         if constexpr (!PvNode)
@@ -150,6 +154,7 @@ Score quiescence(Position& pos, Ply ply, Score alpha, Score beta, SearchState& s
     }
 
     MovePicker picker(pos, in_check ? PickerMode::Normal : PickerMode::Quiescence, tt_move, state.history, ply);
+    Move best_move = Move::NONE;
     usize moves_played = 0;
 
     for (Move m = picker.next(); m.is_valid(); m = picker.next())
@@ -182,13 +187,18 @@ Score quiescence(Position& pos, Ply ply, Score alpha, Score beta, SearchState& s
             best_score = score;
             if (score > alpha)
             {
+                best_move = m;
                 alpha = score;
                 if (alpha >= beta) break;
             }
         }
     }
 
-    if (in_check && moves_played == 0) return static_cast<Score>(ply - MATE_VALUE);
+    if (in_check && moves_played == 0) best_score = static_cast<Score>(ply - MATE_VALUE);
+
+    const Bound bound = (best_score >= beta) ? Bound::LOWER : Bound::UPPER;
+    const Move store_move = (bound == Bound::UPPER) ? Move::NONE : best_move;
+    state.tt->store(key, 0, ply, best_score, bound, store_move, static_eval);
 
     return best_score;
 }
