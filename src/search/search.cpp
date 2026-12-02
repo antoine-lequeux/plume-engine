@@ -461,7 +461,7 @@ Score negamax(
                 // Multi-cut (an alternative move also beats beta)
                 return singular_beta;
             }
-            else if (entry.score >= beta)
+            else if (!PvNode && entry.score >= beta)
             {
                 // Negative extension (TT move is not singular and position likely fails high)
                 extension = -2;
