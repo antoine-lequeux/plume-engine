@@ -2,16 +2,18 @@
 
 #include "chess/position.hpp"
 #include "features.hpp"
-#include "nnue.hpp"
 #include "operations.hpp"
 
 #include <array>
 #include <utility>
 
-#if defined(_MSC_VER)
-    #include <intrin.h>
-#else
-    #include <x86intrin.h>
+#ifdef NNUE_PROFILE
+    #include "nnue.hpp"
+    #if defined(_MSC_VER)
+        #include <intrin.h>
+    #else
+        #include <x86intrin.h>
+    #endif
 #endif
 
 namespace nnue
@@ -30,6 +32,32 @@ struct alignas(64) ValueNetwork
 };
 
 static_assert(sizeof(ValueNetwork) == 37983808, "ValueNetwork layout does not match binary size");
+static_assert(offsetof(ValueNetwork, l1_biases) % 64 == 0, "l1_biases must be 64-byte aligned");
+static_assert(offsetof(ValueNetwork, l2_biases) % 64 == 0, "l2_biases must be 64-byte aligned");
+static_assert(offsetof(ValueNetwork, l3_weights) % 64 == 0, "l3_weights must be 64-byte aligned");
+
+struct alignas(64) PreparedWeights
+{
+    std::array<std::array<std::array<i8, L1_OUT * 4>, FT_SIZE / 4>, NUM_OUTPUT_BUCKETS> l1_weights_t;
+    std::array<std::array<std::array<f32, L2_OUT>, 2 * L1_OUT>, NUM_OUTPUT_BUCKETS> l2_weights_t;
+
+    [[nodiscard]] static PreparedWeights prepare(const ValueNetwork& net)
+    {
+        PreparedWeights pw {};
+        for (usize b = 0; b < NUM_OUTPUT_BUCKETS; ++b)
+        {
+            for (usize c = 0; c < FT_SIZE / 4; ++c)
+            {
+                for (usize o = 0; o < L1_OUT; ++o)
+                    for (usize lane = 0; lane < 4; ++lane)
+                        pw.l1_weights_t[b][c][o * 4 + lane] = net.l1_weights[b][o][c * 4 + lane];
+            }
+            for (usize i = 0; i < 2 * L1_OUT; ++i)
+                for (usize o = 0; o < L2_OUT; ++o) pw.l2_weights_t[b][i][o] = net.l2_weights[b][o][i];
+        }
+        return pw;
+    }
+};
 
 struct alignas(64) FinnyEntry
 {
@@ -51,12 +79,15 @@ class Evaluator
 {
 public:
 
-    [[nodiscard]] Score evaluate(const Position& pos, const ValueNetwork& net)
+    [[nodiscard]] Score evaluate(const Position& pos, const ValueNetwork& net, const PreparedWeights& prep)
     {
-        u64 t0 = __rdtsc();
+#ifdef NNUE_PROFILE
+        const u64 t0 = __rdtsc();
+#endif
         ensure_accumulators(pos, net);
-
-        u64 t1 = __rdtsc();
+#ifdef NNUE_PROFILE
+        const u64 t1 = __rdtsc();
+#endif
 
         const usize ply = pos.game_ply();
         const Color stm = pos.side_to_move();
@@ -65,29 +96,38 @@ public:
         const auto& stm_acc = m_stack[ply].acc[stm];
         const auto& ntm_acc = m_stack[ply].acc[ntm];
 
-        alignas(64) std::array<u16, FT_SIZE> hl1_act;
-        op::crelu_pairwise<HALF_FT_SIZE, QA>(hl1_act.data(), stm_acc.data());
-        op::crelu_pairwise<HALF_FT_SIZE, QA>(hl1_act.data() + HALF_FT_SIZE, ntm_acc.data());
+        alignas(64) std::array<u8, FT_SIZE> hl1_act;
+        alignas(64) std::array<u16, FT_SIZE / 4 + 8> nnz;
+        usize nnz_count = op::crelu_pairwise_sparse<HALF_FT_SIZE, QA>(hl1_act.data(), stm_acc.data(), nnz.data(), 0);
+        nnz_count += op::crelu_pairwise_sparse<HALF_FT_SIZE, QA>(
+            hl1_act.data() + HALF_FT_SIZE, ntm_acc.data(), nnz.data() + nnz_count, HALF_FT_SIZE / 4
+        );
+#ifdef NNUE_PROFILE
         const u64 t2 = __rdtsc();
+#endif
 
         const usize bucket = output_bucket(pos);
 
         alignas(64) std::array<f32, 2 * L1_OUT> hl2_act;
-        op::forward_l1<FT_SIZE, L1_OUT, QA, QB>(
-            hl2_act.data(), hl1_act.data(), net.l1_weights[bucket][0].data(), net.l1_biases[bucket].data()
+        op::forward_l1_sparse<FT_SIZE, L1_OUT, QA, QB>(
+            hl2_act.data(), hl1_act.data(), nnz.data(), nnz_count, prep.l1_weights_t[bucket][0].data(),
+            net.l1_biases[bucket].data()
         );
+#ifdef NNUE_PROFILE
         const u64 t3 = __rdtsc();
+#endif
 
         const f32 out = op::forward_l2_l3<2 * L1_OUT, L2_OUT>(
-            hl2_act.data(), net.l2_weights[bucket][0].data(), net.l2_biases[bucket].data(), net.l3_weights[bucket].data(),
+            hl2_act.data(), prep.l2_weights_t[bucket][0].data(), net.l2_biases[bucket].data(), net.l3_weights[bucket].data(),
             net.l3_biases[bucket]
         );
+#ifdef NNUE_PROFILE
         const u64 t4 = __rdtsc();
-
         g_t.acc += t1 - t0;
         g_t.pair += t2 - t1;
         g_t.l1 += t3 - t2;
         g_t.tail += t4 - t3;
+#endif
 
         return static_cast<Score>(out * static_cast<f32>(SCALE));
     }
@@ -159,7 +199,9 @@ private:
 
     void refresh_from_finny(Color persp, const Position& pos, Accumulator<i16, FT_SIZE>& dst_acc, const ValueNetwork& net)
     {
+#ifdef NNUE_PROFILE
         ++g_stats.refreshes;
+#endif
         const KingBucketInfo info = king_bucket_info(persp, pos.king_square(persp));
         __ASSERT__(info.finny_idx < NUM_FINNY_BUCKETS);
         FinnyEntry& entry = m_finny[persp][info.finny_idx];
@@ -188,7 +230,9 @@ private:
             }
         }
 
+#ifdef NNUE_PROFILE
         g_stats.rows += num_adds + num_subs;
+#endif
 
         if (entry.initialized && num_adds == 0 && num_subs == 0)
         {
@@ -210,7 +254,9 @@ private:
         const Accumulator<i16, FT_SIZE>& src_acc, const ValueNetwork& net
     )
     {
+#ifdef NNUE_PROFILE
         ++g_stats.steps;
+#endif
         const Move m = st.last_move;
         const Square from = m.from();
         const Square to = m.to();

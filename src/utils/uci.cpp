@@ -132,7 +132,7 @@ void uci_loop()
 
         if (cmd == "uci")
         {
-            std::println("id name Plume 3.2");
+            std::println("id name Plume 3.3");
             std::println("id author Antoine Lequeux");
             std::println("option name Hash type spin default 64 min 1 max 65536");
 #ifdef TUNING

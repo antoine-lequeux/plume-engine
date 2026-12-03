@@ -9,6 +9,8 @@ namespace nnue
 
 } // namespace nnue
 
+#ifdef NNUE_PROFILE
+
 struct NnueStats
 {
     u64 evals, refreshes, steps, acc, rows;
@@ -18,3 +20,5 @@ struct StageTimes
 {
     u64 acc = 0, pair = 0, l1 = 0, tail = 0;
 } inline g_t;
+
+#endif

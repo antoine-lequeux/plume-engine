@@ -917,6 +917,7 @@ Ply launch_search(
     {
         std::println("bestmove {}", best_move);
 
+#ifdef NNUE_PROFILE
         std::println(
             "evals: {}, refreshes: {}, steps: {}, rows: {}", g_stats.evals, g_stats.refreshes, g_stats.steps, g_stats.rows
         );
@@ -927,6 +928,7 @@ Ply launch_search(
             100.0 * static_cast<f64>(g_t.l1) / total, 100.0 * static_cast<f64>(g_t.pair) / total,
             100.0 * static_cast<f64>(g_t.tail) / total
         );
+#endif
     }
 
     return highest_depth;
