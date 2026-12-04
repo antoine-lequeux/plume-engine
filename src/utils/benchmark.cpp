@@ -87,7 +87,7 @@ void run_benchmark()
         main_state->reset();
         stop_search = false;
         Position pos = Position::from_fen(test_pos.fen).value();
-        const u64 true_search_time = pgo ? (THINK_TIME_MS * 3) / (i / 5 + 1) : THINK_TIME_MS;
+        const u64 true_search_time = pgo ? (THINK_TIME_MS * 6) / (i / 5 + 1) : THINK_TIME_MS;
         Ply depth = launch_search(pos, 99, true_search_time, true_search_time, 9999999999, main_state.get(), true);
         if (!pgo)
         {
