@@ -99,9 +99,23 @@ endif()
 # ---------------------------------------------------------
 # Architecture target
 # ---------------------------------------------------------
-set(ARCH "native" CACHE STRING "Target architecture: native, avx2, avx512, vnni, apple-silicon")
+set(ARCH "universal" CACHE STRING "Target architecture: universal, x86-64, native, avx2, avx512, vnni, apple-silicon, arm64")
 
-if(ARCH STREQUAL "native")
+if(ARCH STREQUAL "universal")
+    if(CMAKE_SYSTEM_PROCESSOR MATCHES "arm64|aarch64|ARM64")
+        if(APPLE)
+            set(ARCH_FLAGS -mcpu=apple-m1)
+        else()
+            set(ARCH_FLAGS -march=armv8-a+simd)
+        endif()
+    else()
+        set(ARCH_FLAGS -march=x86-64-v2)
+        set(ENABLE_X86_DISPATCH TRUE)
+    endif()
+elseif(ARCH STREQUAL "x86-64")
+    set(ARCH_FLAGS -march=x86-64-v2)
+    set(ENABLE_X86_DISPATCH TRUE)
+elseif(ARCH STREQUAL "native")
     if(CMAKE_SYSTEM_PROCESSOR MATCHES "arm64|aarch64|ARM64")
         set(ARCH_FLAGS -mcpu=native)
     else()
@@ -115,12 +129,40 @@ elseif(ARCH STREQUAL "vnni")
     set(ARCH_FLAGS -march=x86-64-v3 -mavxvnni)
 elseif(ARCH STREQUAL "apple-silicon")
     set(ARCH_FLAGS -mcpu=apple-m1)
+elseif(ARCH STREQUAL "arm64")
+    set(ARCH_FLAGS -march=armv8-a+simd)
 else()
     message(FATAL_ERROR "Unsupported ARCH: ${ARCH}")
 endif()
 
 target_compile_options(plume PRIVATE ${ARCH_FLAGS})
 target_link_options(plume PRIVATE ${ARCH_FLAGS})
+
+if(ENABLE_X86_DISPATCH)
+    target_compile_definitions(plume PRIVATE PLUME_RUNTIME_DISPATCH)
+    target_sources(plume PRIVATE
+        src/eval/backends/nnue_scalar.cpp
+        src/eval/backends/nnue_avx2.cpp
+        src/eval/backends/nnue_avx_vnni.cpp
+        src/eval/backends/nnue_avx512.cpp
+        src/eval/backends/nnue_avx512_vnni.cpp
+    )
+    set_source_files_properties(src/eval/backends/nnue_scalar.cpp PROPERTIES
+        COMPILE_OPTIONS "-mno-avx"
+    )
+    set_source_files_properties(src/eval/backends/nnue_avx2.cpp PROPERTIES
+        COMPILE_OPTIONS "-mavx2;-mfma"
+    )
+    set_source_files_properties(src/eval/backends/nnue_avx_vnni.cpp PROPERTIES
+        COMPILE_OPTIONS "-mavx2;-mfma;-mavxvnni"
+    )
+    set_source_files_properties(src/eval/backends/nnue_avx512.cpp PROPERTIES
+        COMPILE_OPTIONS "-mavx512f;-mavx512bw;-mavx512dq;-mavx512vl;-mavx2;-mfma"
+    )
+    set_source_files_properties(src/eval/backends/nnue_avx512_vnni.cpp PROPERTIES
+        COMPILE_OPTIONS "-mavx512f;-mavx512bw;-mavx512dq;-mavx512vl;-mavx512vnni;-mavx2;-mfma"
+    )
+endif()
 
 # ---------------------------------------------------------
 # Compiler flags & options

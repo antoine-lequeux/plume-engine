@@ -3,12 +3,14 @@
 #include "chess/defines.hpp"
 
 #include <array>
-#include <bit>
-#include <cstring>
 #include <span>
 
 #if defined(__AVX2__) || defined(__AVX512F__)
+    #include <bit>
+    #include <cstring>
     #include <immintrin.h>
+#else
+    #include <algorithm>
 #endif
 
 #if defined(__AVX512F__) && defined(__AVX512BW__)
@@ -23,7 +25,11 @@
     #endif
 #endif
 
-namespace op
+#ifndef PLUME_OP_NAMESPACE
+    #define PLUME_OP_NAMESPACE op
+#endif
+
+namespace PLUME_OP_NAMESPACE
 {
 
 namespace detail
@@ -694,4 +700,17 @@ template <usize M, usize K>
 #endif
 }
 
-} // namespace op
+} // namespace PLUME_OP_NAMESPACE
+
+#ifdef PLUME_SIMD_AVX512
+    #undef PLUME_SIMD_AVX512
+#endif
+#ifdef PLUME_SIMD_AVX512_VNNI
+    #undef PLUME_SIMD_AVX512_VNNI
+#endif
+#ifdef PLUME_SIMD_AVX2
+    #undef PLUME_SIMD_AVX2
+#endif
+#ifdef PLUME_SIMD_AVX_VNNI
+    #undef PLUME_SIMD_AVX_VNNI
+#endif

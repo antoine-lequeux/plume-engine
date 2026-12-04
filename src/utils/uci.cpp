@@ -3,6 +3,7 @@
 #include "benchmark.hpp"
 #include "chess/movegen.hpp"
 #include "eval/eval.hpp"
+#include "eval/nnue.hpp"
 #include "search/search.hpp"
 
 #ifdef TUNING
@@ -244,7 +245,12 @@ void uci_loop()
         }
         else if (cmd == "eval")
         {
+            std::println("NNUE score: {} cp", nnue::evaluate(pos));
             std::println("HCE score: {} cp", hce::evaluate(pos));
+        }
+        else if (cmd == "cpu")
+        {
+            std::println("NNUE backend: {}", nnue::backend_name());
         }
 #ifdef TUNING
         else if (cmd == "tune")

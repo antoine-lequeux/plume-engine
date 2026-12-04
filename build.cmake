@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.24)
 
 # Parameter defaults
 if(NOT DEFINED ARCH)
-    set(ARCH "native")
+    set(ARCH "universal")
 endif()
 if(NOT DEFINED COMP)
     set(COMP "clang")
