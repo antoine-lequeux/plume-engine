@@ -11,14 +11,6 @@
 namespace nnue
 {
 
-namespace detail
-{
-
-alignas(64) EvaluatorState g_evaluator {};
-alignas(64) const PreparedWeights g_prepared = PreparedWeights::prepare(value_network());
-
-} // namespace detail
-
 #ifndef PLUME_RUNTIME_DISPATCH
 namespace dispatch
 {
@@ -133,6 +125,8 @@ const SelectedBackend g_selected = select_backend();
 namespace detail
 {
 
+alignas(64) EvaluatorState g_evaluator {};
+alignas(64) const PreparedWeights g_prepared = PreparedWeights::prepare(value_network());
 const EvalFn g_eval_fn = g_selected.fn;
 
 } // namespace detail
