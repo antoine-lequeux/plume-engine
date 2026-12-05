@@ -158,31 +158,46 @@ inline void apply_incremental_step(
     }
 }
 
-inline void ensure_accumulators(EvaluatorState& state, const Position& pos, const ValueNetwork& net)
+[[nodiscard]] inline ColorArray<const Accumulator<i16, FT_SIZE>*>
+ensure_accumulators(EvaluatorState& state, const Position& pos, const ValueNetwork& net)
 {
     const usize ply = pos.game_ply();
     __ASSERT__(ply < EvaluatorState::MAX_PLY);
-    const u64 curr_hash = pos.hash_at(ply);
+
+    // Skip 3 KB copies by ignoring trailing null moves
+    usize eff_ply = ply;
+    while (eff_ply > 0 && pos.state_at(eff_ply).last_move.is_none()) --eff_ply;
+    const u64 eff_hash = pos.hash_at(eff_ply);
+
+    ColorArray<const Accumulator<i16, FT_SIZE>*> result {};
 
     for (Color persp : Color::all())
     {
-        if (state.stack[ply].valid[persp] && state.stack[ply].hash[persp] == curr_hash) continue;
+        if (state.stack[eff_ply].valid[persp] && state.stack[eff_ply].hash[persp] == eff_hash)
+        {
+            result[persp] = &state.stack[eff_ply].acc[persp];
+            continue;
+        }
 
         const Piece our_king = Piece::make(persp, PieceType::KING);
-        const usize min_ply = ply > EvaluatorState::MAX_INCREMENTAL_STEPS ? ply - EvaluatorState::MAX_INCREMENTAL_STEPS : 0;
-
-        usize ancestor_ply = ply;
+        usize ancestor_ply = eff_ply;
         bool found_ancestor = false;
+        usize non_null_steps = 0;
 
-        for (usize k = ply; k > min_ply; --k)
+        for (usize k = eff_ply; k > 0; --k)
         {
             const StateInfo& st = pos.state_at(k);
 
-            if (!st.last_move.is_none() && st.moved_piece == our_king)
+            if (!st.last_move.is_none())
             {
-                const u8 from_finny = king_bucket_info(persp, st.last_move.from()).finny_idx;
-                const u8 to_finny = king_bucket_info(persp, st.last_move.to()).finny_idx;
-                if (from_finny != to_finny) break;
+                if (++non_null_steps > EvaluatorState::MAX_INCREMENTAL_STEPS) break;
+
+                if (st.moved_piece == our_king)
+                {
+                    const u8 from_finny = king_bucket_info(persp, st.last_move.from()).finny_idx;
+                    const u8 to_finny = king_bucket_info(persp, st.last_move.to()).finny_idx;
+                    if (from_finny != to_finny) break;
+                }
             }
 
             const usize prev_ply = k - 1;
@@ -197,25 +212,29 @@ inline void ensure_accumulators(EvaluatorState& state, const Position& pos, cons
         if (found_ancestor)
         {
             const KingBucketInfo info = king_bucket_info(persp, pos.king_square(persp));
-            for (usize k = ancestor_ply + 1; k <= ply; ++k)
+            const Accumulator<i16, FT_SIZE>* cur_acc = &state.stack[ancestor_ply].acc[persp];
+            for (usize k = ancestor_ply + 1; k <= eff_ply; ++k)
             {
-                if (pos.state_at(k).last_move.is_none())
-                    state.stack[k].acc[persp] = state.stack[k - 1].acc[persp];
-                else
-                    apply_incremental_step(
-                        persp, info, pos.state_at(k), state.stack[k].acc[persp], state.stack[k - 1].acc[persp], net
-                    );
+                const StateInfo& st = pos.state_at(k);
+                if (st.last_move.is_none()) continue;
+
+                apply_incremental_step(persp, info, st, state.stack[k].acc[persp], *cur_acc, net);
                 state.stack[k].hash[persp] = pos.hash_at(k);
                 state.stack[k].valid[persp] = true;
+                cur_acc = &state.stack[k].acc[persp];
             }
+            result[persp] = cur_acc;
         }
         else
         {
-            refresh_from_finny(state, persp, pos, state.stack[ply].acc[persp], net);
-            state.stack[ply].hash[persp] = curr_hash;
-            state.stack[ply].valid[persp] = true;
+            refresh_from_finny(state, persp, pos, state.stack[eff_ply].acc[persp], net);
+            state.stack[eff_ply].hash[persp] = eff_hash;
+            state.stack[eff_ply].valid[persp] = true;
+            result[persp] = &state.stack[eff_ply].acc[persp];
         }
     }
+
+    return result;
 }
 
 inline Score evaluate_impl(const Position& pos)
@@ -228,17 +247,16 @@ inline Score evaluate_impl(const Position& pos)
     const ValueNetwork& net = detail::value_network();
     const PreparedWeights& prep = detail::g_prepared;
 
-    ensure_accumulators(state, pos, net);
+    const auto accs = ensure_accumulators(state, pos, net);
 #ifdef NNUE_PROFILE
     const u64 t1 = __rdtsc();
 #endif
 
-    const usize ply = pos.game_ply();
     const Color stm = pos.side_to_move();
     const Color ntm = !stm;
 
-    const auto& stm_acc = state.stack[ply].acc[stm];
-    const auto& ntm_acc = state.stack[ply].acc[ntm];
+    const auto& stm_acc = *accs[stm];
+    const auto& ntm_acc = *accs[ntm];
 
     alignas(64) std::array<u8, FT_SIZE> hl1_act;
     alignas(64) std::array<u16, FT_SIZE / 4 + 8> nnz;
