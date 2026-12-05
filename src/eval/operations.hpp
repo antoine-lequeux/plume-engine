@@ -416,20 +416,28 @@ inline void forward_l1_sparse(
 #if defined(PLUME_SIMD_AVX512_VNNI)
     __m512i acc0 = _mm512_setzero_si512();
     __m512i acc1 = _mm512_setzero_si512();
+    __m512i acc2 = _mm512_setzero_si512();
+    __m512i acc3 = _mm512_setzero_si512();
 
     usize i = 0;
-    for (; i + 1 < nnz_count; i += 2)
+    for (; i + 3 < nnz_count; i += 4)
     {
         const usize idx0 = nnz[i];
         const usize idx1 = nnz[i + 1];
-        i32 a0_val, a1_val;
+        const usize idx2 = nnz[i + 2];
+        const usize idx3 = nnz[i + 3];
+        i32 a0_val, a1_val, a2_val, a3_val;
         std::memcpy(&a0_val, act + idx0 * 4, sizeof(a0_val));
         std::memcpy(&a1_val, act + idx1 * 4, sizeof(a1_val));
+        std::memcpy(&a2_val, act + idx2 * 4, sizeof(a2_val));
+        std::memcpy(&a3_val, act + idx3 * 4, sizeof(a3_val));
 
         acc0 = _mm512_dpbusd_epi32(acc0, _mm512_set1_epi32(a0_val), detail::load_si512(weights_t + idx0 * CHUNK_STRIDE));
         acc1 = _mm512_dpbusd_epi32(acc1, _mm512_set1_epi32(a1_val), detail::load_si512(weights_t + idx1 * CHUNK_STRIDE));
+        acc2 = _mm512_dpbusd_epi32(acc2, _mm512_set1_epi32(a2_val), detail::load_si512(weights_t + idx2 * CHUNK_STRIDE));
+        acc3 = _mm512_dpbusd_epi32(acc3, _mm512_set1_epi32(a3_val), detail::load_si512(weights_t + idx3 * CHUNK_STRIDE));
     }
-    if (i < nnz_count)
+    for (; i < nnz_count; ++i)
     {
         const usize idx0 = nnz[i];
         i32 a0_val;
@@ -437,7 +445,7 @@ inline void forward_l1_sparse(
         acc0 = _mm512_dpbusd_epi32(acc0, _mm512_set1_epi32(a0_val), detail::load_si512(weights_t + idx0 * CHUNK_STRIDE));
     }
 
-    const __m512i acc = _mm512_add_epi32(acc0, acc1);
+    const __m512i acc = _mm512_add_epi32(_mm512_add_epi32(acc0, acc1), _mm512_add_epi32(acc2, acc3));
     const __m512 v = _mm512_fmadd_ps(_mm512_cvtepi32_ps(acc), _mm512_set1_ps(INV_SCALE), _mm512_load_ps(biases));
     const __m512 c = _mm512_min_ps(_mm512_max_ps(v, _mm512_setzero_ps()), _mm512_set1_ps(1.0f));
     _mm512_store_ps(hl2_dst, c);
@@ -447,22 +455,32 @@ inline void forward_l1_sparse(
     const __m512i ones = _mm512_set1_epi16(1);
     __m512i acc0 = _mm512_setzero_si512();
     __m512i acc1 = _mm512_setzero_si512();
+    __m512i acc2 = _mm512_setzero_si512();
+    __m512i acc3 = _mm512_setzero_si512();
 
     usize i = 0;
-    for (; i + 1 < nnz_count; i += 2)
+    for (; i + 3 < nnz_count; i += 4)
     {
         const usize idx0 = nnz[i];
         const usize idx1 = nnz[i + 1];
-        i32 a0_val, a1_val;
+        const usize idx2 = nnz[i + 2];
+        const usize idx3 = nnz[i + 3];
+        i32 a0_val, a1_val, a2_val, a3_val;
         std::memcpy(&a0_val, act + idx0 * 4, sizeof(a0_val));
         std::memcpy(&a1_val, act + idx1 * 4, sizeof(a1_val));
+        std::memcpy(&a2_val, act + idx2 * 4, sizeof(a2_val));
+        std::memcpy(&a3_val, act + idx3 * 4, sizeof(a3_val));
 
         const __m512i p0 = _mm512_maddubs_epi16(_mm512_set1_epi32(a0_val), detail::load_si512(weights_t + idx0 * CHUNK_STRIDE));
         const __m512i p1 = _mm512_maddubs_epi16(_mm512_set1_epi32(a1_val), detail::load_si512(weights_t + idx1 * CHUNK_STRIDE));
+        const __m512i p2 = _mm512_maddubs_epi16(_mm512_set1_epi32(a2_val), detail::load_si512(weights_t + idx2 * CHUNK_STRIDE));
+        const __m512i p3 = _mm512_maddubs_epi16(_mm512_set1_epi32(a3_val), detail::load_si512(weights_t + idx3 * CHUNK_STRIDE));
         acc0 = _mm512_add_epi32(acc0, _mm512_madd_epi16(p0, ones));
         acc1 = _mm512_add_epi32(acc1, _mm512_madd_epi16(p1, ones));
+        acc2 = _mm512_add_epi32(acc2, _mm512_madd_epi16(p2, ones));
+        acc3 = _mm512_add_epi32(acc3, _mm512_madd_epi16(p3, ones));
     }
-    if (i < nnz_count)
+    for (; i < nnz_count; ++i)
     {
         const usize idx0 = nnz[i];
         i32 a0_val;
@@ -471,7 +489,7 @@ inline void forward_l1_sparse(
         acc0 = _mm512_add_epi32(acc0, _mm512_madd_epi16(p0, ones));
     }
 
-    const __m512i acc = _mm512_add_epi32(acc0, acc1);
+    const __m512i acc = _mm512_add_epi32(_mm512_add_epi32(acc0, acc1), _mm512_add_epi32(acc2, acc3));
     const __m512 v = _mm512_fmadd_ps(_mm512_cvtepi32_ps(acc), _mm512_set1_ps(INV_SCALE), _mm512_load_ps(biases));
     const __m512 c = _mm512_min_ps(_mm512_max_ps(v, _mm512_setzero_ps()), _mm512_set1_ps(1.0f));
     _mm512_store_ps(hl2_dst, c);
@@ -533,22 +551,49 @@ inline void forward_l1_sparse(
 
 #elif defined(PLUME_SIMD_AVX2)
     const __m256i ones = _mm256_set1_epi16(1);
-    __m256i acc0 = _mm256_setzero_si256();
-    __m256i acc1 = _mm256_setzero_si256();
+    __m256i acc0a = _mm256_setzero_si256();
+    __m256i acc1a = _mm256_setzero_si256();
+    __m256i acc0b = _mm256_setzero_si256();
+    __m256i acc1b = _mm256_setzero_si256();
 
-    for (usize i = 0; i < nnz_count; ++i)
+    usize i = 0;
+    for (; i + 1 < nnz_count; i += 2)
     {
-        const usize idx = nnz[i];
-        i32 a_val;
-        std::memcpy(&a_val, act + idx * 4, sizeof(a_val));
-        const __m256i a = _mm256_set1_epi32(a_val);
-        const i8* w = weights_t + idx * CHUNK_STRIDE;
+        const usize idx0 = nnz[i];
+        const usize idx1 = nnz[i + 1];
+        i32 a0_val, a1_val;
+        std::memcpy(&a0_val, act + idx0 * 4, sizeof(a0_val));
+        std::memcpy(&a1_val, act + idx1 * 4, sizeof(a1_val));
+        const __m256i a0 = _mm256_set1_epi32(a0_val);
+        const __m256i a1 = _mm256_set1_epi32(a1_val);
+        const i8* w0 = weights_t + idx0 * CHUNK_STRIDE;
+        const i8* w1 = weights_t + idx1 * CHUNK_STRIDE;
 
-        const __m256i p0 = _mm256_maddubs_epi16(a, detail::load_si256(w));
-        const __m256i p1 = _mm256_maddubs_epi16(a, detail::load_si256(w + 32));
-        acc0 = _mm256_add_epi32(acc0, _mm256_madd_epi16(p0, ones));
-        acc1 = _mm256_add_epi32(acc1, _mm256_madd_epi16(p1, ones));
+        const __m256i p0a = _mm256_maddubs_epi16(a0, detail::load_si256(w0));
+        const __m256i p1a = _mm256_maddubs_epi16(a0, detail::load_si256(w0 + 32));
+        const __m256i p0b = _mm256_maddubs_epi16(a1, detail::load_si256(w1));
+        const __m256i p1b = _mm256_maddubs_epi16(a1, detail::load_si256(w1 + 32));
+        acc0a = _mm256_add_epi32(acc0a, _mm256_madd_epi16(p0a, ones));
+        acc1a = _mm256_add_epi32(acc1a, _mm256_madd_epi16(p1a, ones));
+        acc0b = _mm256_add_epi32(acc0b, _mm256_madd_epi16(p0b, ones));
+        acc1b = _mm256_add_epi32(acc1b, _mm256_madd_epi16(p1b, ones));
     }
+    if (i < nnz_count)
+    {
+        const usize idx0 = nnz[i];
+        i32 a0_val;
+        std::memcpy(&a0_val, act + idx0 * 4, sizeof(a0_val));
+        const __m256i a0 = _mm256_set1_epi32(a0_val);
+        const i8* w0 = weights_t + idx0 * CHUNK_STRIDE;
+
+        const __m256i p0a = _mm256_maddubs_epi16(a0, detail::load_si256(w0));
+        const __m256i p1a = _mm256_maddubs_epi16(a0, detail::load_si256(w0 + 32));
+        acc0a = _mm256_add_epi32(acc0a, _mm256_madd_epi16(p0a, ones));
+        acc1a = _mm256_add_epi32(acc1a, _mm256_madd_epi16(p1a, ones));
+    }
+
+    const __m256i acc0 = _mm256_add_epi32(acc0a, acc0b);
+    const __m256i acc1 = _mm256_add_epi32(acc1a, acc1b);
 
     const __m256 scale = _mm256_set1_ps(INV_SCALE);
     const __m256 zero = _mm256_setzero_ps();
