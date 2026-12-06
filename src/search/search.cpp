@@ -340,6 +340,55 @@ Score negamax(
                     if (verify_score >= beta) return clamped_score;
                 }
             }
+
+            // ProbCut
+            if constexpr (!SkipRFP)
+            {
+                const Ply probcut_depth = depth - PROBCUT_REDUCTION;
+                const Score probcut_beta = static_cast<Score>(
+                    std::min<i32>(beta + PROBCUT_MARGIN - (improving ? PROBCUT_IMPROVING_MARGIN : 0), MATE_THRESHOLD - 1)
+                );
+
+                if (depth >= PROBCUT_MIN_DEPTH && probcut_depth >= 2 && std::abs(beta) < MATE_THRESHOLD &&
+                    (!tt_hit || entry.depth < probcut_depth || entry.score >= probcut_beta))
+                {
+                    const Score see_threshold = static_cast<Score>(std::max<i32>(0, probcut_beta - static_eval));
+                    MovePicker pc_picker(pos, PickerMode::Quiescence, tt_move, state.history, ply, {}, see_threshold);
+
+                    for (Move m = pc_picker.next(); m.is_valid(); m = pc_picker.next())
+                    {
+                        const Piece moved = pos.piece_at(m.from());
+                        __ASSERT__((ss + 1)->excluded_move.data == 0);
+
+                        ss->current_move = m;
+                        ss->moved_piece = moved;
+                        ss->cont_hist = state.history.get_cont_entry(moved, m.to());
+
+                        pos.make_move(m);
+                        state.tt->prefetch(pos.hash());
+                        state.nodes++;
+
+                        Score pc_score = neg(quiescence<false>(pos, ply + 1, neg(probcut_beta), neg(probcut_beta - 1), state));
+
+                        if (pc_score >= probcut_beta && !state.should_stop())
+                            pc_score =
+                                neg(negamax<false>(
+                                    pos, probcut_depth - 1, ply + 1, neg(probcut_beta), neg(probcut_beta - 1), true, !cut_node,
+                                    state, ss + 1
+                                ));
+
+                        pos.unmake_move(m);
+
+                        if (state.should_stop()) return 0;
+
+                        if (pc_score >= probcut_beta)
+                        {
+                            state.tt->store(key, probcut_depth, ply, pc_score, Bound::LOWER, m, static_eval);
+                            return pc_score;
+                        }
+                    }
+                }
+            }
         }
     }
 

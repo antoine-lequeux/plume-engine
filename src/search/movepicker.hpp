@@ -28,14 +28,14 @@ public:
 
     MovePicker(
         const Position& pos, PickerMode mode, Move tt_move, const search::History& history, Ply ply,
-        const search::ContHistView& cont_hist = {}
+        const search::ContHistView& cont_hist = {}, Score see_threshold = 0
     )
-        : m_pos(pos), m_history(history), m_cont(cont_hist)
+        : m_pos(pos), m_history(history), m_cont(cont_hist), m_see_threshold(see_threshold)
     {
         if (mode == PickerMode::Quiescence)
         {
             const bool valid_qs_tt = tt_move.is_valid() && tt_move.is_tactical() && !tt_move.is_underpromotion() &&
-                                     is_valid_and_legal(pos, tt_move) && pos.see_ge(tt_move, 0);
+                                     is_valid_and_legal(pos, tt_move) && pos.see_ge(tt_move, m_see_threshold);
             m_tt_move = valid_qs_tt ? tt_move : Move::NONE;
             m_stage = valid_qs_tt ? Stage::QS_TT_MOVE : Stage::QS_GEN_CAPTURES;
         }
@@ -148,7 +148,7 @@ public:
                     while (m_cur < m_end)
                     {
                         const Move m = key_move(pick_best());
-                        if (m_pos.see_ge(m, 0)) return m;
+                        if (m_pos.see_ge(m, m_see_threshold)) return m;
                     }
                     m_stage = Stage::DONE;
                     [[fallthrough]];
@@ -309,6 +309,7 @@ private:
     const Position& m_pos;
     const search::History& m_history;
     search::ContHistView m_cont {};
+    Score m_see_threshold = 0;
 
     Move m_tt_move = Move::NONE;
     Move m_killer1 = Move::NONE;
