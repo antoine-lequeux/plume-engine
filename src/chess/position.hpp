@@ -88,10 +88,28 @@ public:
         return static_cast<bool>(pieces(c) & ~(pieces(PieceType::PAWN) | pieces(PieceType::KING)));
     }
 
+    [[nodiscard]] bool is_insufficient_material() const
+    {
+        if (pieces(PieceType::PAWN) | pieces(PieceType::ROOK) | pieces(PieceType::QUEEN)) return false;
+
+        const Bitboard knights = pieces(PieceType::KNIGHT);
+        const Bitboard bishops = pieces(PieceType::BISHOP);
+        if (!(knights | bishops).more_than_one()) return true;
+
+        constexpr Bitboard DARK_SQUARES {0xAA55AA55AA55AA55ULL};
+        if (!knights) return !(bishops & DARK_SQUARES) || !(bishops & ~DARK_SQUARES);
+
+        return false;
+    }
+
+    [[nodiscard]] bool has_legal_move() const;
+
     [[nodiscard]] bool is_draw() const
     {
         const u16 hmc = state().halfmove_clock;
-        if (hmc >= 100) return true;
+        // Checkmate on the 100th quiet halfmove is still a valid checkmate
+        if (hmc >= 100) return !is_in_check() || has_legal_move();
+        if (is_insufficient_material()) return true;
         if (hmc < 4) return false;
 
         const u64 curr_hash = hash();

@@ -158,6 +158,13 @@ bool Position::is_in_check() const
     return is_square_attacked(*this, ksq, !m_side_to_move, occupancy());
 }
 
+bool Position::has_legal_move() const
+{
+    MoveList list;
+    generate_legal_moves(*this, list, GenType::All);
+    return !list.empty();
+}
+
 void Position::put_piece(Piece p, Square sq)
 {
     __ASSERT__(p.raw < 12);
