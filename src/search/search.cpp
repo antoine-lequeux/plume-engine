@@ -436,8 +436,9 @@ Score negamax(
         if (m == excluded) continue;
 
         const bool is_quiet = !m.is_tactical();
+        // Only safe pushes get the 7th rank extension and pruning/reduction exemption
         const bool push_7th = is_quiet && pos.piece_type_at(m.from()) == PieceType::PAWN &&
-                              m.to().rank().relative_to(pos.side_to_move()) == Rank::R7;
+                              m.to().rank().relative_to(pos.side_to_move()) == Rank::R7 && pos.see_ge(m, 0);
 
         i32 hist_score = 0;
         bool hist_computed = false;
@@ -648,11 +649,10 @@ Score negamax(
                 if constexpr (PvNode) state.update_pv(ply, m);
                 if (alpha >= beta)
                 {
-                    const Score bonus = search::history_bonus(depth);
-                    if (!m.is_tactical())
-                        state.history.update_quiet_cutoff(pos, ply, cont_hist, m, quiets_tried.data(), quiets_count, bonus);
-                    else if (m.is_capture())
-                        state.history.update_capture_cutoff(pos, m, captures_tried.data(), captures_count, bonus);
+                    state.history.update_cutoff(
+                        pos, ply, cont_hist, m, quiets_tried.data(), quiets_count, captures_tried.data(), captures_count,
+                        search::history_bonus(depth)
+                    );
                     break;
                 }
             }
@@ -776,11 +776,10 @@ RootResult search_root(Position& pos, Ply depth, Score alpha, Score beta, Move p
                 state.update_pv(0, m);
                 if (alpha >= beta)
                 {
-                    const Score bonus = search::history_bonus(depth);
-                    if (!m.is_tactical())
-                        state.history.update_quiet_cutoff(pos, 0, cont_hist, m, quiets_tried.data(), quiets_count, bonus);
-                    else if (m.is_capture())
-                        state.history.update_capture_cutoff(pos, m, captures_tried.data(), captures_count, bonus);
+                    state.history.update_cutoff(
+                        pos, 0, cont_hist, m, quiets_tried.data(), quiets_count, captures_tried.data(), captures_count,
+                        search::history_bonus(depth)
+                    );
                     break;
                 }
             }
@@ -872,15 +871,26 @@ Ply launch_search(
         }
 
         Move iter_best = (depth > 1) ? best_move : Move::NONE;
+        Move partial_best = Move::NONE;
+        Score partial_score = -INF;
         RootResult res {};
         while (true)
         {
             res = search_root(pos, depth, alpha, beta, iter_best, *state);
 
-            if (!res.completed) break;
+            if (!res.completed)
+            {
+                if (res.best_move.is_valid())
+                {
+                    partial_best = res.best_move;
+                    partial_score = res.score;
+                }
+                break;
+            }
 
             if (res.score <= alpha && alpha > -INF)
             {
+                partial_best = Move::NONE;
                 beta = static_cast<Score>((static_cast<i32>(alpha) + static_cast<i32>(beta)) / 2);
                 alpha =
                     (delta >= ASP_MAX_DELTA) ? static_cast<Score>(-INF) : static_cast<Score>(std::max<i32>(alpha - delta, -INF));
@@ -888,7 +898,12 @@ Ply launch_search(
             }
             else if (res.score >= beta && beta < INF)
             {
-                if (res.best_move.is_valid()) iter_best = res.best_move;
+                if (res.best_move.is_valid())
+                {
+                    iter_best = res.best_move;
+                    partial_best = res.best_move;
+                    partial_score = res.score;
+                }
                 beta = (delta >= ASP_MAX_DELTA) ? static_cast<Score>(INF) : static_cast<Score>(std::min<i32>(beta + delta, INF));
                 delta += delta / 2;
             }
@@ -898,7 +913,7 @@ Ply launch_search(
             }
         }
 
-        if (res.completed || (depth == 1 && res.best_move.is_valid()))
+        if (res.completed || (depth == 1 && partial_best.is_valid()))
         {
             const Move prev_iter_best = best_move;
             const Score prev_iter_score = prev_score;
@@ -971,6 +986,17 @@ Ply launch_search(
         }
         else
         {
+            if (partial_best.is_valid() && partial_best != best_move)
+            {
+                best_move = partial_best;
+                state->best_move = best_move;
+                if (state->pv_table[0][0] != best_move)
+                {
+                    state->pv_table[0][0] = best_move;
+                    state->pv_length[0] = 1;
+                }
+                if (!silent) print_search_info(pos, depth, partial_score, *state);
+            }
             break;
         }
     }

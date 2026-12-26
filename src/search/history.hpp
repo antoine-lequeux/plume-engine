@@ -258,16 +258,16 @@ struct History
         }
     }
 
-    void
-    update_capture_cutoff(const Position& pos, Move cutoff_move, const Move* captures_tried, usize captures_count, Score bonus)
+    void reward_capture(const Position& pos, Move cutoff_move, Score bonus)
     {
         const Piece moved = pos.piece_at(cutoff_move.from());
         const PieceType victim = cutoff_move.is_en_passant() ? PieceType::PAWN : pos.piece_type_at(cutoff_move.to());
-
-        // Reward cutoff capture
         capture.update(moved, cutoff_move.to(), victim, bonus);
+    }
 
-        // Penalize captures that were tried and failed to cutoff
+    // Penalize captures that were tried and failed to cutoff
+    void penalize_captures(const Position& pos, const Move* captures_tried, usize captures_count, Score bonus)
+    {
         const Score malus = static_cast<Score>(-bonus);
         for (usize i = 0; i < captures_count; ++i)
         {
@@ -276,6 +276,21 @@ struct History
             const PieceType c_victim = cm.is_en_passant() ? PieceType::PAWN : pos.piece_type_at(cm.to());
             capture.update(c_moved, cm.to(), c_victim, malus);
         }
+    }
+
+    // Full history update on a beta cutoff (the cutoff move must not be in the tried lists)
+    void update_cutoff(
+        const Position& pos, Ply ply, const ContHistView& ch, Move cutoff_move, const Move* quiets_tried, usize quiets_count,
+        const Move* captures_tried, usize captures_count, Score bonus
+    )
+    {
+        if (!cutoff_move.is_tactical())
+            update_quiet_cutoff(pos, ply, ch, cutoff_move, quiets_tried, quiets_count, bonus);
+        else if (cutoff_move.is_capture())
+            reward_capture(pos, cutoff_move, bonus);
+
+        // Captures that failed to cut are penalized whatever kind of move produced the cutoff
+        penalize_captures(pos, captures_tried, captures_count, bonus);
     }
 };
 
