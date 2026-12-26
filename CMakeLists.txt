@@ -173,22 +173,22 @@ set(PLUME_RELEASE_FLAGS
     -fno-math-errno
     -fno-trapping-math
     -ffp-contract=fast
+    -fno-exceptions
+    -fno-rtti
     -fno-unwind-tables
     -fno-asynchronous-unwind-tables
+    -flto
     -ffunction-sections
     -fdata-sections
+    -DNDEBUG
 )
 if(UNIX)
     list(APPEND PLUME_RELEASE_FLAGS -fno-semantic-interposition)
 endif()
 
 target_compile_definitions(plume PRIVATE
-    $<$<CONFIG:Release>:NDEBUG>
     $<$<PLATFORM_ID:Windows>:_HAS_EXCEPTIONS=0>
 )
-
-# Strip RTTI and exceptions
-target_compile_options(plume PRIVATE -fno-exceptions -fno-rtti)
 
 # Strict warnings
 target_compile_options(plume PRIVATE
@@ -198,7 +198,7 @@ target_compile_options(plume PRIVATE
     -Wunreachable-code -Wnull-dereference -Wundef -Wunused-macros
     -Wextra-semi -Wzero-as-null-pointer-constant -Wsuggest-override
     $<$<CONFIG:Release>:${PLUME_RELEASE_FLAGS}>
-    $<$<CONFIG:Debug>:-O0 -g3 -fno-omit-frame-pointer>
+    $<$<CONFIG:Debug>:-O1 -g3 -fno-omit-frame-pointer>
 )
 
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
