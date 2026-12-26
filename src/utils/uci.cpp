@@ -151,7 +151,7 @@ void uci_loop()
 #endif
         else if (cmd == "isready")
         {
-            std::println("readyok");
+            main_state->output.write_sync("readyok\n");
         }
         else if (cmd == "ucinewgame")
         {

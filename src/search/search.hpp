@@ -3,6 +3,7 @@
 #include "chess/position.hpp"
 #include "history.hpp"
 #include "tt.hpp"
+#include "utils/output.hpp"
 
 #include <algorithm>
 #include <array>
@@ -47,6 +48,8 @@ struct SearchState
 
     Move best_move = Move::NONE;
     Ply root_depth = 0;
+
+    AsyncOutput output {};
 
     [[nodiscard]] SearchStack* root_stack() { return stack.data() + STACK_PAD; }
 

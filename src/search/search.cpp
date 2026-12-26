@@ -11,7 +11,6 @@
 #include <algorithm>
 #include <cstdlib>
 #include <format>
-#include <print>
 #include <string>
 
 namespace
@@ -31,32 +30,39 @@ struct RootResult
     return static_cast<Score>(-s);
 }
 
-void print_search_info(Position& pos, Ply depth, Score score, const SearchState& state)
+void print_search_info(Position& pos, Ply depth, Score score, SearchState& state)
 {
     const u64 now = now_ms();
     const u64 elapsed = now - state.start_time;
     const u64 nps = elapsed > 0 ? (state.nodes * 1000) / elapsed : 0;
 
-    std::string score_str;
+    std::string line;
+    line.reserve(512);
+    auto out = std::back_inserter(line);
+
     if (score > MATE_THRESHOLD)
     {
         const Ply plies = std::max(1, MATE_VALUE - score);
-        score_str = std::format("mate {}", (plies + 1) / 2);
+        std::format_to(
+            out, "info depth {} score mate {} nodes {} nps {} time {} hashfull {} pv", depth, (plies + 1) / 2, state.nodes, nps,
+            elapsed, state.tt->get_hashfull()
+        );
     }
     else if (score < -MATE_THRESHOLD)
     {
         const Ply plies = std::max(1, score + MATE_VALUE);
-        score_str = std::format("mate -{}", (plies + 1) / 2);
+        std::format_to(
+            out, "info depth {} score mate -{} nodes {} nps {} time {} hashfull {} pv", depth, (plies + 1) / 2, state.nodes, nps,
+            elapsed, state.tt->get_hashfull()
+        );
     }
     else
     {
-        score_str = std::format("cp {}", score);
+        std::format_to(
+            out, "info depth {} score cp {} nodes {} nps {} time {} hashfull {} pv", depth, score, state.nodes, nps, elapsed,
+            state.tt->get_hashfull()
+        );
     }
-
-    std::print(
-        "info depth {} score {} nodes {} nps {} time {} hashfull {} pv", depth, score_str, state.nodes, nps, elapsed,
-        state.tt->get_hashfull()
-    );
 
     std::array<Move, MAX_PLY> played {};
     Ply pv_applied = 0;
@@ -68,7 +74,7 @@ void print_search_info(Position& pos, Ply depth, Score score, const SearchState&
         const Move m = state.pv_table[0][static_cast<usize>(i)];
         if (pos.game_ply() >= 511 || !m.is_valid() || !is_valid_and_legal(pos, m)) break;
 
-        std::print(" {}", m);
+        std::format_to(out, " {}", m);
         pos.make_move(m);
         played[static_cast<usize>(pv_applied++)] = m;
         if (pos.is_draw())
@@ -88,7 +94,7 @@ void print_search_info(Position& pos, Ply depth, Score score, const SearchState&
         const Move m = tt_entry.move;
         if (!m.is_valid() || !is_valid_and_legal(pos, m)) break;
 
-        std::print(" {}", m);
+        std::format_to(out, " {}", m);
         pos.make_move(m);
         played[static_cast<usize>(pv_applied++)] = m;
         if (pos.is_draw()) break;
@@ -96,7 +102,8 @@ void print_search_info(Position& pos, Ply depth, Score score, const SearchState&
 
     while (pv_applied > 0) pos.unmake_move(played[static_cast<usize>(--pv_applied)]);
 
-    std::println("");
+    line.push_back('\n');
+    state.output.push(std::move(line));
 }
 
 template <bool PvNode>
@@ -806,6 +813,8 @@ Ply launch_search(
     bool use_time_mgmt
 )
 {
+    if (!silent) state->output.start();
+
     state->nodes = 0;
     state->start_time = now_ms();
     state->hard_time_limit_ms = hard_limit_ms;
@@ -833,7 +842,11 @@ Ply launch_search(
 
     if (root_moves.empty())
     {
-        if (!silent) std::println("bestmove (none)");
+        if (!silent)
+        {
+            state->output.push("bestmove (none)\n");
+            state->output.flush();
+        }
         return 0;
     }
 
@@ -964,20 +977,24 @@ Ply launch_search(
 
     if (!silent)
     {
-        std::println("bestmove {}", best_move);
+        std::string footer = std::format("bestmove {}\n", best_move);
 
 #ifdef NNUE_PROFILE
-        std::println(
-            "evals: {}, refreshes: {}, steps: {}, rows: {}", g_stats.evals, g_stats.refreshes, g_stats.steps, g_stats.rows
+        auto out = std::back_inserter(footer);
+        std::format_to(
+            out, "evals: {}, refreshes: {}, steps: {}, rows: {}\n", g_stats.evals, g_stats.refreshes, g_stats.steps, g_stats.rows
         );
 
         const f64 total = static_cast<f64>(g_t.acc + g_t.l1 + g_t.pair + g_t.tail);
-        std::println(
-            "acc: {:.2f}%, l1: {:.2f}%, pair: {:.2f}%, tail: {:.2f}%", 100.0 * static_cast<f64>(g_t.acc) / total,
+        std::format_to(
+            out, "acc: {:.2f}%, l1: {:.2f}%, pair: {:.2f}%, tail: {:.2f}%\n", 100.0 * static_cast<f64>(g_t.acc) / total,
             100.0 * static_cast<f64>(g_t.l1) / total, 100.0 * static_cast<f64>(g_t.pair) / total,
             100.0 * static_cast<f64>(g_t.tail) / total
         );
 #endif
+
+        state->output.push(std::move(footer));
+        state->output.flush();
     }
 
     return highest_depth;
