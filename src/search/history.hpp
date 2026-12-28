@@ -2,19 +2,23 @@
 
 #include "chess/defines.hpp"
 #include "chess/position.hpp"
+#include "tune.hpp"
 
 namespace search
 {
 
 constexpr Score HISTORY_MAX = 16384;
-constexpr Score HISTORY_MAX_BONUS = 1200;
-constexpr Score HISTORY_BONUS_MULT = 16;
 
 [[nodiscard]] constexpr Score history_bonus(Ply depth)
 {
-    const Ply d = std::clamp<Ply>(depth, 0, 16);
-    const i32 bonus = d * d * HISTORY_BONUS_MULT;
-    return static_cast<Score>(std::min<i32>(bonus, HISTORY_MAX_BONUS));
+    const i32 bonus = std::clamp<i32>(tune::HIST_BONUS_MUL * depth - tune::HIST_BONUS_OFF, 0, tune::HIST_BONUS_MAX);
+    return static_cast<Score>(bonus);
+}
+
+[[nodiscard]] constexpr Score history_malus(Ply depth)
+{
+    const i32 malus = std::clamp<i32>(tune::HIST_MALUS_MUL * depth - tune::HIST_MALUS_OFF, 0, tune::HIST_MALUS_MAX);
+    return static_cast<Score>(-malus);
 }
 
 constexpr void update_history_entry(Score& entry, Score bonus)
@@ -229,9 +233,10 @@ struct History
 
     void update_quiet_cutoff(
         const Position& pos, Ply ply, const ContHistView& ch, Move cutoff_move, const Move* quiets_tried, usize quiets_count,
-        Score bonus
+        Score bonus, Score malus
     )
     {
+        __ASSERT__(bonus >= 0 && malus <= 0);
         killers.update(ply, cutoff_move);
 
         const Color us = pos.side_to_move();
@@ -245,7 +250,6 @@ struct History
         if (ch.c4) ch.c4->update(moved, to, bonus);
 
         // Penalize quiet moves that were tried and failed to cutoff
-        const Score malus = static_cast<Score>(-bonus);
         for (usize i = 0; i < quiets_count; ++i)
         {
             const Move qm = quiets_tried[i];
@@ -260,15 +264,16 @@ struct History
 
     void reward_capture(const Position& pos, Move cutoff_move, Score bonus)
     {
+        __ASSERT__(bonus >= 0);
         const Piece moved = pos.piece_at(cutoff_move.from());
         const PieceType victim = cutoff_move.is_en_passant() ? PieceType::PAWN : pos.piece_type_at(cutoff_move.to());
         capture.update(moved, cutoff_move.to(), victim, bonus);
     }
 
     // Penalize captures that were tried and failed to cutoff
-    void penalize_captures(const Position& pos, const Move* captures_tried, usize captures_count, Score bonus)
+    void penalize_captures(const Position& pos, const Move* captures_tried, usize captures_count, Score malus)
     {
-        const Score malus = static_cast<Score>(-bonus);
+        __ASSERT__(malus <= 0);
         for (usize i = 0; i < captures_count; ++i)
         {
             const Move cm = captures_tried[i];
@@ -281,16 +286,16 @@ struct History
     // Full history update on a beta cutoff (the cutoff move must not be in the tried lists)
     void update_cutoff(
         const Position& pos, Ply ply, const ContHistView& ch, Move cutoff_move, const Move* quiets_tried, usize quiets_count,
-        const Move* captures_tried, usize captures_count, Score bonus
+        const Move* captures_tried, usize captures_count, Score bonus, Score malus
     )
     {
         if (!cutoff_move.is_tactical())
-            update_quiet_cutoff(pos, ply, ch, cutoff_move, quiets_tried, quiets_count, bonus);
+            update_quiet_cutoff(pos, ply, ch, cutoff_move, quiets_tried, quiets_count, bonus, malus);
         else if (cutoff_move.is_capture())
             reward_capture(pos, cutoff_move, bonus);
 
         // Captures that failed to cut are penalized whatever kind of move produced the cutoff
-        penalize_captures(pos, captures_tried, captures_count, bonus);
+        penalize_captures(pos, captures_tried, captures_count, malus);
     }
 };
 

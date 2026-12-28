@@ -651,7 +651,7 @@ Score negamax(
                 {
                     state.history.update_cutoff(
                         pos, ply, cont_hist, m, quiets_tried.data(), quiets_count, captures_tried.data(), captures_count,
-                        search::history_bonus(depth)
+                        search::history_bonus(depth), search::history_malus(depth)
                     );
                     break;
                 }
@@ -778,7 +778,7 @@ RootResult search_root(Position& pos, Ply depth, Score alpha, Score beta, Move p
                 {
                     state.history.update_cutoff(
                         pos, 0, cont_hist, m, quiets_tried.data(), quiets_count, captures_tried.data(), captures_count,
-                        search::history_bonus(depth)
+                        search::history_bonus(depth), search::history_malus(depth)
                     );
                     break;
                 }
