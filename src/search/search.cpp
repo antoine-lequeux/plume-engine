@@ -543,8 +543,13 @@ Score negamax(
         moves_played++;
 
         const bool is_capture = m.is_capture();
-        const bool can_lmr = depth >= LMR_MIN_DEPTH && moves_played > lmr_full_moves && !in_check && !push_7th &&
+        const bool is_good_capture = is_capture && picker.in_good_captures();
+
+        if (extension == 0 && can_extend && push_7th) extension = 1;
+
+        const bool can_lmr = depth >= LMR_MIN_DEPTH && moves_played > lmr_full_moves && extension == 0 && !push_7th &&
                              (is_quiet || (!PvNode && is_capture && !m.is_promotion()));
+        const bool move_gives_check = can_lmr && gives_check(pos, m);
 
         const Piece moved = pos.piece_at(m.from());
         i32 cap_hist = 0;
@@ -560,7 +565,6 @@ Score negamax(
                 cap_hist = state.history.capture.get(moved, m.to(), victim);
             }
         }
-        const bool is_good_capture = is_capture && picker.in_good_captures();
 
         __ASSERT__((ss + 1)->excluded_move.data == 0);
 
@@ -573,9 +577,6 @@ Score negamax(
         state.tt->prefetch(pos.hash());
         state.nodes++;
 
-        const bool gives_check = pos.is_in_check();
-        if (extension == 0 && can_extend && (push_7th || (depth < SE_MIN_DEPTH && gives_check && (PvNode || moves_played == 1))))
-            extension = 1;
         const Ply new_depth = depth - 1 + extension;
         Score score;
 
@@ -588,24 +589,24 @@ Score negamax(
         else
         {
             Ply r = 0;
-            if (can_lmr && extension == 0)
+            if (can_lmr)
             {
                 if (is_quiet)
                 {
                     r = lmr_quiet_reduction(depth, moves_played);
 
                     if constexpr (PvNode) r -= 1;
-                    if (!improving) r += 1;
+                    if (!improving && !in_check) r += 1;
                     if (cut_node) r += 1;
                     if (tt_capture) r += 1;
                     if (m == killer1 || m == killer2) r -= 1;
-                    if (gives_check) r -= 1;
+                    if (move_gives_check) r -= 1;
 
                     r -= hist_score / LMR_QUIET_HIST_DIVISOR;
                 }
                 else if constexpr (!PvNode)
                 {
-                    if (!gives_check)
+                    if (!move_gives_check)
                     {
                         r = lmr_capture_reduction(depth, moves_played);
 
@@ -614,7 +615,7 @@ Score negamax(
                             r += 1;
                             if (cut_node) r += 1;
                         }
-                        if (!improving) r += 1;
+                        if (!improving && !in_check) r += 1;
 
                         r -= cap_hist / LMR_CAPTURE_HIST_DIVISOR;
                     }
